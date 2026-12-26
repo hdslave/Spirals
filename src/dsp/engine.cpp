@@ -290,6 +290,7 @@ void Engine::reset()
     resting_ = true;
     quiet_ = 0;
     note_ = static_cast<float>(kFirstNote);
+    view_.note.store(note_, std::memory_order_relaxed);
     wasPlaying_ = false;
     view_.level.store(0.0f, std::memory_order_relaxed);
 }

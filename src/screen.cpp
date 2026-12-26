@@ -903,8 +903,10 @@ void SpiralsScreen::slide(const Target& t, int x, int y, int phase)
     }
     if (t.kind == Target::kFilter)
     {
-        const double hertz = x <= t.area.x + 3 ? 0.0 : hertzAt(t.area, x); // the left end is all the way open
-        plugin_.editFromScreen(static_cast<uint32_t>(t.param), t.param == pHighPass ? highPassKnob(hertz) : lowPassKnob(hertz), g);
+        // The ends are all the way open.
+        const double hertz = hertzAt(t.area, x);
+        const double knob = t.param == pHighPass ? (x <= t.area.x + 3 ? 0.0 : highPassKnob(hertz)) : x >= t.area.x + t.area.w - 4 ? 1.0 : lowPassKnob(hertz);
+        plugin_.editFromScreen(static_cast<uint32_t>(t.param), knob, g);
         return;
     }
     place(t.param, static_cast<double>(x - t.area.x) / std::max(1, t.area.w - 1));

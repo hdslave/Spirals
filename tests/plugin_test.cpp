@@ -1265,6 +1265,8 @@ void testTouch()
     check(q.value("High-Pass") > 0.1 && q.value("Low-Pass") == 1.0, "the lower corner");
     drag(q, 760, 100, 700, 100);
     check(q.value("Low-Pass") < 0.95, "the upper corner");
+    drag(q, 700, 100, 773, 100);
+    check(q.value("Low-Pass") == 1.0, "at the right end it is all the way open: " + std::to_string(q.value("Low-Pass")));
     openPage(q, kLfo);
     for (int i = 0; i < 4; ++i)
     {

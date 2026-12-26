@@ -946,6 +946,13 @@ void edgeTests()
         const float still = tenth(a, {}), after = tenth(b, turns);
         check(still > 0.3f && after > 0.99f * still, f("after PHASE the tenth repeat of a click is at %g, before at %g", after, still));
     }
+    if (mine())
+    {
+        Made e;
+        e.noteOn(72);
+        e.reset();
+        check(e.view().note.load() == static_cast<float>(kFirstNote), f("after a reset the panel shows note %g", e.view().note.load()));
+    }
     // At 100 % the filters open again where nothing grows.
     if (mine())
     {
