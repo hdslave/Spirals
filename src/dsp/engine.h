@@ -176,6 +176,7 @@ private:
     int warm_ = 0; // ticks since the shifter was called for
     float grown_[2] = {}, share_ = 0.0f; // what can have grown near 0 Hz and near half the sample rate; repeats in 64 frames
     bool risky_ = false, closed_[2] = {}; // FEEDBACK is high enough for that; the filters close there
+    float shut_[2] = {}, lowEdge_ = 0.0f; // how far they have closed; how much of the gain near 0 Hz gets through
     uint32_t ticks_ = 0;
     bool upper_ = false, lowOpen_ = false, crossing_ = false, looping_ = false;
     float highKnob_ = 0.0f, lowKnob_ = 1.0f, highSeen_ = -1.0f, lowSeen_[2] = {-1.0f, -1.0f};

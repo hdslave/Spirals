@@ -278,6 +278,8 @@ bool Engine::init(double sampleRate)
     followTime_ = each16(0.080);
     followLength_ = each16(0.060);
     directStep_ = static_cast<float>(6.28318530718 * 4.0 / sampleRate);
+    const double edge = 1.3 * std::pow(sampleRate / 44100.0, 1.5); // a little above what it is from 8 to 192 kHz
+    lowEdge_ = static_cast<float>(edge / (1.0 + edge));
     kernels_ = kernels().rows;
     reset();
     return true;
@@ -311,6 +313,7 @@ void Engine::begin()
     stepKnown_ = false;
     std::memset(grown_, 0, sizeof grown_);
     std::memset(closed_, 0, sizeof closed_);
+    std::memset(shut_, 0, sizeof shut_);
     ticks_ = 0;
     loudest_ = 0.0f;
     std::memset(turn_, 0, sizeof turn_);
@@ -618,6 +621,8 @@ void Engine::moveShift(const Song& song, bool now)
         // PHASE goes the short way round, so a full turn of a saw has no seam.
         const float aim = phaseKnob_ + 0.5f * depth_[kToPhase] * lfoRaw_ * sign, before = phaseNow_[i];
         phaseNow_[i] = now ? wrapped(aim) : wrapped(phaseNow_[i] + wrapped(aim - phaseNow_[i]) * followFast_);
+        if (aim == 0.0f && absolute(phaseNow_[i]) < 1e-12f)
+            phaseNow_[i] = 0.0f; // or it would never quite arrive, and the sound would not go past the shifter
         const uint32_t to = turnOf(phaseNow_[i]);
         if (now)
         {
@@ -680,8 +685,16 @@ void Engine::moveFilters(bool now)
     };
     const auto turn = static_cast<float>(3.14159265358979 / rate_);
 
-    // Where watchEdges asks for it, the lows below 14 Hz go, and the way past the low-pass is never all the way open.
-    const float least = closed_[0] ? 14.0f : 0.0f, most = closed_[1] ? 0.6f : 1.0f;
+    // Where watchEdges asks for it, the lows below 14 Hz at 44.1 kHz go, and the way past the low-pass is never all the way
+    // open. That takes 100 ticks, or it would click.
+    const float shut[2] = {closed_[0] ? 1.0f : 0.0f, closed_[1] ? 1.0f : 0.0f};
+    if (shut_[0] != shut[0])
+        highSeen_ = -1.0f;
+    if (shut_[1] != shut[1])
+        lowSeen_[0] = lowSeen_[1] = -1.0f;
+    for (int k = 0; k < 2; ++k)
+        shut_[k] = clampTo(shut[k], shut_[k] - 0.01f, shut_[k] + 0.01f);
+    const float least = shut_[0] * static_cast<float>(14.0 / 44100.0 * rate_), most = 1.0f - 0.4f * shut_[1];
     follow(highKnob_, c.highPass, amount);
     if (now || highKnob_ != highSeen_)
     {
@@ -726,7 +739,8 @@ void Engine::moveFilters(bool now)
             stands = stands && x.stands();
         }
     filtersMove_ = moves;
-    filtersStand_ = stands && highKnob_ == c.highPass && lowKnob_ == c.lowPass && depth_[kToLowPass] == 0.0f;
+    filtersStand_ = stands && shut_[0] == shut[0] && shut_[1] == shut[1] && highKnob_ == c.highPass && lowKnob_ == c.lowPass &&
+                    depth_[kToLowPass] == 0.0f;
     for (int i = 0; i < 3; ++i)
         ramp(filterRamp_[i], moves, highCoef_[i], highCoef_[i], lowCoef_[0][i], lowCoef_[1][i]);
     ramp(openRamp_, moves, open_[0], open_[1], open_[0], open_[1]);
@@ -875,7 +889,7 @@ void Engine::moveDelay(const Song& song, bool now)
     const int back = static_cast<int>(near);
     ahead_ = std::min(std::max(still_ ? back : back >= 8 ? back - 7 : far >= 8.0 ? 1 : back - 1, 1), kTick);
     view_.seconds.store(static_cast<float>((time_ + smearDelay_) / rate_), std::memory_order_relaxed);
-    share_ = static_cast<float>(4 * kTick / (time_ + smearDelay_));
+    share_ = static_cast<float>(4 * kTick / (near + smearDelay_));
     delayStands_ = stands;
 }
 
@@ -1011,33 +1025,44 @@ void Engine::oscillate()
         turn_[i] += kTick * advance_[i] + kTick * (kTick - 1) / 2 * bend_[i];
 }
 
-// At the edges of the range the two chains of the phase network are no longer a quarter turn apart. With PHASE where it
-// adds them up, what lies below 30 Hz, or within 30 Hz of half the sample rate, comes out up to 3 dB louder. No one hears
-// that. But when PHASE stands, or turns slowly, and FEEDBACK is above 70 %, it would grow with each repeat until it bends
-// all the rest. So this adds up how much each edge can have grown, and closes the filters there before it matters.
+// At the edges of the range the two chains of the phase network are no longer a quarter turn apart: what lies below 30 Hz, or
+// within 30 Hz of half the sample rate, can come out up to 3 dB louder. No one hears that. But with FEEDBACK above 70 % it
+// would grow with each repeat until it bends all the rest. So this adds up how much each edge can have grown, and closes the
+// filters there before it matters.
 void Engine::watchEdges()
 {
     constexpr float kMuch = 4.0f, kMost = 6.0f; // as powers of e: 17 and 26 dB
-    const float loop = feedbackMost_ * feedbackMost_;
-    float power[2] = {0.0f, 0.0f};
+    const float loop = feedbackMost_ * feedbackMost_, side = absolute(side_.end);
+    // The LFO meets the same sound at the same angle again and again, and on DELAY it also squeezes it together.
+    const bool squeezes = depth_[kToDelay] != 0.0f, swings = squeezes || depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f;
+    const float gain[2] = {squeezes ? 1.0f : lowEdge_, 1.0f}; // how much of the 3 dB gets through the high-pass, at 5 Hz or above
+    float more[2] = {-1.0f, -1.0f}; // for each repeat
     for (int i = 0; i < 2 && risky_ && ! passing_; ++i)
-        // One that turns faster than 43 Hz at 44.1 kHz takes away at once what it adds.
-        if (absolute(static_cast<float>(static_cast<int32_t>(advance_[i]))) < static_cast<float>(1 << 22))
+    {
+        const auto by = static_cast<float>(static_cast<int32_t>(advance_[i]));
+        const float c = cosine_[2 * kTick - 2 + i], s = side_.end * sine_[2 * kTick - 2 + i], tilt = 2.0f * c * s;
+        for (int k = 0; k < 2; ++k)
         {
-            const float c = cosine_[2 * kTick - 2 + i], s = side_.end * sine_[2 * kTick - 2 + i];
-            power[0] = higher(power[0], (c - s) * (c - s));
-            power[1] = higher(power[1], (c + s) * (c + s));
+            const float worst = 1.0f + side * side * gain[k];
+            if (by == 0.0f && ! swings) // PHASE stands: at one of the edges it takes away
+                more[k] = higher(more[k], loop * (c * c + s * s + higher(k == 0 ? -tilt : tilt, 0.0f) * gain[k]) - 1.0f);
+            else if (absolute(by) < static_cast<float>(1 << 22) || swings) // each repeat may meet the worst angle
+                more[k] = higher(more[k], loop * worst - 1.0f);
+            else if ((k == 0) == (by * side_.end < 0.0f))
+            {
+                // Faster than 43 Hz at 44.1 kHz: a repeat takes it away from the edge in two halves, and the next one brings
+                // both back together.
+                const float back = 0.5f + 0.5f * side;
+                more[k] = higher(more[k], 0.5f * (loop * loop * worst * back * back - 1.0f));
+            }
         }
+    }
     for (int k = 0; k < 2; ++k)
     {
-        grown_[k] = clampTo(grown_[k] + (loop * power[k] - 1.0f) * share_, 0.0f, kMost);
+        grown_[k] = clampTo(grown_[k] + (more[k] > 0.001f ? more[k] : more[k] - 0.1f) * share_, 0.0f, kMost);
         const bool closed = grown_[k] > kMuch || (closed_[k] && grown_[k] > 0.0f);
-        if (closed != closed_[k])
-        {
-            closed_[k] = closed;
-            highSeen_ = lowSeen_[0] = lowSeen_[1] = -1.0f;
-            filtersStand_ = false;
-        }
+        filtersStand_ = filtersStand_ && closed == closed_[k];
+        closed_[k] = closed;
     }
 }
 

@@ -874,6 +874,92 @@ void edgeTests()
             check(toneAt(out.l, 22049.0, from) + toneAt(out.l, 22045.0, from) < 1e-4, f("phase %g, fed for a minute: %g near half the sample rate", degrees, toneAt(out.l, 22049.0, from)));
             check(peak(out.l, from, out.l.size()) < 1.2f, f("phase %g, fed for a minute, peaks at %g", degrees, peak(out.l, from, out.l.size())));
         }
+    // Any shift: what a repeat takes away from an edge, the next one can bring back. And a slow one, or an LFO, in step with
+    // the delay, meets the same sound at the same angle each time.
+    const auto gone = [](const Controls& c, const std::string& what) {
+        Made e(c);
+        const Stereo out = run(e, noise(1.0, 0.1f, 39.0));
+        const float left = std::max(peak(out.l, 35 * 44100, 40 * 44100), peak(out.r, 35 * 44100, 40 * 44100));
+        check(left < 0.01f, what + f(": %g is left after 40 seconds", left));
+    };
+    for (const double hertz : {77.0, 130.0, 300.0, 700.0, -85.0, -200.0, 1.84, -0.4})
+        for (const double seconds : {0.125, 0.25})
+            if (mine())
+            {
+                Controls c = plain(seconds);
+                c.range = std::fabs(hertz) > 200.0 ? kWide : kFine;
+                c.shift = static_cast<float>(shiftKnob(hertz, c.range == kWide));
+                c.feedback = 0.93f;
+                gone(c, f("shift %g Hz, %g s", hertz, seconds));
+            }
+    for (const int target : {kToPhase, kToShift})
+        if (mine())
+        {
+            Controls c = plain(0.25);
+            c.shape = kSquare;
+            c.rate = static_cast<float>(rateKnob(target == kToPhase ? 2.0 : 4.0));
+            c.amount = target == kToPhase ? 0.25f : 0.1f;
+            c.target = target;
+            c.feedback = 0.93f;
+            gone(c, f("an LFO in step with the delay, target %g", target));
+        }
+    // The edges are where the sample rate puts them.
+    for (const double rate : {48000.0, 96000.0, 192000.0})
+        if (mine())
+        {
+            Engine e;
+            e.init(rate);
+            e.controls = plain(0.05);
+            e.controls.phase = -0.125f;
+            e.controls.feedback = 1.0f;
+            const Stereo out = run(e, noise(1.0, 0.1f, 39.0));
+            const auto second = static_cast<size_t>(rate);
+            const float early = peak(out.l, second, 2 * second), late = peak(out.l, out.l.size() - second, out.l.size());
+            check(late < 1.1f * early, f("phase -45 at %g Hz: %g at first, %g later", rate, early, late));
+        }
+    // The filters close without a click, and once.
+    if (mine())
+        for (const double hertz : {0.3, -0.3})
+        {
+            Controls c = plain(0.004);
+            c.range = kFine;
+            c.shift = static_cast<float>(shiftKnob(hertz, false));
+            c.feedback = 0.75f;
+            Made e(c);
+            const Stereo out = run(e, sine(55.0, 20.0, 0.25f));
+            float bend = 0.0f;
+            for (size_t i = 2 * 4410; i + 3 < out.l.size() - 64; ++i)
+                bend = std::max(bend, std::fabs(out.l[i + 3] - 3.0f * out.l[i + 2] + 3.0f * out.l[i + 1] - out.l[i]));
+            check(bend < 1e-3f, f("the filters close softly at %g Hz: the largest bend is %g", hertz, bend));
+        }
+    // PHASE goes back to nothing: then a drum keeps its edge again, as if it had never moved.
+    if (mine())
+    {
+        Controls c = plain(0.1);
+        c.feedback = 0.9f;
+        Made a(c), b(c);
+        Play turns;
+        turns.edit = [](Engine& e, size_t at) { e.controls.phase = at > 4410 && at < 22050 ? 0.2f : 0.0f; };
+        Stereo in = noise(4.0, 1e-3f); // it stays awake
+        in.l[88200] = in.r[88200] = 1.0f;
+        const auto tenth = [&](Engine& e, const Play& p) { return peak(run(e, in, p).l, 88200 + 44000, 88200 + 44200); };
+        const float still = tenth(a, {}), after = tenth(b, turns);
+        check(still > 0.3f && after > 0.99f * still, f("after PHASE the tenth repeat of a click is at %g, before at %g", after, still));
+    }
+    // At 100 % the filters open again where nothing grows.
+    if (mine())
+    {
+        Controls c = plain(0.01);
+        c.feedback = 1.0f;
+        c.phase = 0.25f;
+        Made a(c), b(c);
+        Play turns;
+        turns.edit = [](Engine& e, size_t at) { e.controls.phase = at < 5 * 44100 ? -0.125f : 0.25f; };
+        Stereo in = noise(1.0, 1e-4f, 29.0);
+        in.l[28 * 44100] = in.r[28 * 44100] = 1.0f;
+        const float fresh = peak(run(a, in).l, 29 * 44100, 30 * 44100), after = peak(run(b, in, turns).l, 29 * 44100, 30 * 44100);
+        check(std::fabs(after - fresh) < 0.02f * fresh, f("the filters open again: a click after 100 repeats at %g, without them at %g", after, fresh));
+    }
 }
 
 void lawTests()

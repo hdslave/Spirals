@@ -24,14 +24,17 @@ the two products holds only the frequencies moved up, the sum only those moved d
   same happens above half the sample rate. A mirrored part turns the other way round, so a second pair of all-pass chains
   tells it apart and removes it.
 - **The two edges.** Below 30 Hz, and within 30 Hz of half the sample rate, the two chains are no longer a quarter turn apart.
-  At some angles they add up there, to 3 dB more than went in. No one hears that once. But with FEEDBACK above 70 % and a
-  PHASE that stands or turns slowly it would grow from repeat to repeat, until it bends all the rest. So the engine adds up
-  how much each edge can have grown. After 17 dB it closes that edge: the high-pass goes to at least 14 Hz, or the low-pass
-  to where half the sample rate comes back quieter, which costs 0.02 dB at 15 kHz.
+  At some angles they add up there, to 3 dB more than went in. No one hears that once. But with FEEDBACK above 70 % it would
+  grow from repeat to repeat, until it bends all the rest. A PHASE that stands grows at one edge. A slow shift, or an LFO,
+  can meet the same sound at the worst angle every time. A fast shift takes a sound away from the edge in two halves, and
+  the next repeat brings both back together: 3 dB in two repeats, from 84 % FEEDBACK. So the engine adds up how much each
+  edge can have grown. After 17 dB it closes that edge, within 36 ms: the high-pass goes to at least 14 Hz, or the low-pass
+  is never quite open. A repeat then loses 0.02 dB at 15 kHz and 0.06 dB at 41 Hz.
+- **What can still grow.** An LFO that pulls DELAY far and fast, 8 times a second or more, squeezes the sound together. From
+  about 80 % FEEDBACK some of these settings go on by themselves, as on a tape machine. The bend above full scale holds them.
 - **BEAT** locks the oscillator's angle to the place in the song, not only its speed. A swell lands on the same beat every
   time.
 - **NOTE** shifts by the frequency of a note: the last one played plus the semitones of SHIFT.
-
 - **Nothing to shift.** The quarter turn also spreads a sound out: a click that has been through it many times becomes a short
   sweep. That belongs to the sound of a shifted echo, but not to a plain one. So with SHIFT and PHASE at 0, and no LFO on
   them, the sound goes past the shifter, and a repeat is the same click as the first. The way there and back is a fade, and

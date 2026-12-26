@@ -27,9 +27,9 @@
 - **Names.** No trademarks or artists in the plug-in's name, presets, panel or texts.
 - **Nothing from the SP-16's own firmware** goes into this repository.
 - **Commits** use Conventional Commits and the no-reply address. Pushing, releases and names wait for the owner's word.
-
-- **Feedback.** Nothing in the loop may come back louder than it went in, also where no one hears it. `edgeTests()` runs 1,500
-  repeats at every kind of phase.
+- **Feedback.** Nothing in the loop may come back louder than it went in, also where no one hears it. `edgeTests()` runs
+  hundreds of repeats with standing phases, slow and fast shifts, and LFOs. The one exception is a fast LFO on DELAY, see
+  `docs/design.md`.
 
 ## Check
 
