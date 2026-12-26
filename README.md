@@ -106,10 +106,12 @@ On a Mac, on 64-bit Linux, and as the SP-16 build on an emulated Cortex-A9:
   preset, every page, saved projects, sleep, and sound and screen on two threads
 - 122 scenes that must sound the same to the last bit on all three
 
+It was also loaded, played, saved and reopened in DriftOS on a computer, with its panel worked by hand.
+
 The Linux run also uses the address, undefined-behaviour and thread sanitizers. The SP-16 build passes the sp16plugins
 conformance check: 35 passed, none failed, and one skipped because it is for instruments.
 
-A block of 64 frames takes 5,100 to 30,200 instructions with the presets, 700 when nothing sounds, and 61,300 when every
+A block of 64 frames takes 5,200 to 30,200 instructions with the presets, 800 when nothing sounds, and 61,600 when every
 control moves at once. Those are counts from the emulator, not times. Version 0.1.0 has not run on an SP-16.
 
 ## Donate
