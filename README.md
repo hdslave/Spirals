@@ -1,0 +1,122 @@
+# hdslave Spirals
+
+Spirals is an echo for the TORAIZ SP-16 with a frequency shifter in its feedback. Each repeat is shifted once more than the
+one before it, so repeats climb, sink, swirl, turn to metal or wash out into a cloud. With short times and small shifts it
+is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
+panel.
+
+**Status:** version 0.1.0 has not run on an SP-16 yet. [What was tested](#what-was-tested)
+
+![The Play tab: repeats that climb](docs/panel/play.png)
+
+## First steps
+
+1. Put Spirals in a track's effect slot and play a loop.
+2. Drag on the large pad. Across is **DELAY**, the time between repeats. Up and down is **SHIFT**, how far each repeat is
+   moved up or down.
+3. On the smaller pad, up is **FEEDBACK**, how many repeats there are. Across is **SMEAR**, which blurs them into a
+   reverb.
+4. Turn the selector for fine steps of SHIFT. Push it to set SHIFT to nothing.
+
+## What happens to the sound
+
+```
+input + feedback → DELAY → SMEAR → HIGH-PASS, LOW-PASS → FREQUENCY SHIFTER → CROSS → out by MIX, and back to the start
+```
+
+A frequency shifter adds the same number of hertz to everything. A pitch shifter multiplies instead, which keeps a chord a
+chord. Here small shifts move and beat, and large ones make bells and metal.
+
+## Controls
+
+| Control | What it does |
+| --- | --- |
+| Range | What SHIFT counts in. **Fine**: up to 200 Hz each way. **Wide**: up to 20 kHz. **Beat**: one turn of the shifter in 8 bars to 1/64, in step with the song. **Note**: 24 semitones either side of the last note played, or of C4 if there was none |
+| Shift | How far each repeat is shifted, up or down |
+| Anti Refl | Stops what is shifted below 0 Hz from coming back up as a mirror image |
+| Phase | The phase of the shifter, −180 to 180 degrees. Heard with short times and small shifts |
+| Sideband | **Up** shifts one way, **Down** the other way. In the middle both sound at once, which is ring modulation |
+| Delay | 0.02 ms to 1 second, or 1/128 to 1/2 with Delay Sync |
+| Delay Sync | Sets the time in notes of the song's tempo. On the panel it keeps the time you hear, to the nearest note |
+| Feedback | 0 to 100 %. At 100 % with the filters open and no Smear the repeats stay |
+| Cross | Swaps left and right in each repeat |
+| High-Pass, Low-Pass | Open to 2 kHz, and 100 Hz to open. They are in the feedback, so later repeats get thinner and darker |
+| Smear | Blurs each repeat. With high feedback it is a reverb |
+| Mix | From the input alone to the repeats alone |
+| LFO Shape | Sine, Saw, Square or Random |
+| LFO Rate, LFO Sync | 0 to 100 Hz, or 8 bars to 1/64 |
+| LFO Amount | −100 to 100 %. Below zero the wave is upside down |
+| LFO Stereo | Turns the wave the other way on the right channel |
+| LFO Target | Shift, Phase, Low-Pass or Delay |
+
+## The panel
+
+- **Colours:** orange is up, blue is down, violet is both or neither. What is on stands on a
+  violet key, what is off is only a word. Both can be tapped.
+- **The large pad** is a sky over water. What is shifted up rises above the horizon, what is shifted down sinks below it.
+  The smaller dots behind the handle are the repeats that follow: each later than the one before, and shifted once more.
+- **The spiral** on the Play tab shows the repeats from the outside in. It winds the way they are shifted, and turns with
+  the shifter. Smear draws each of them out. The first glows as loud as the echo is. Without a shift the spiral rests as
+  rings. With Sideband between Up and Down there are two arms.
+- **Shift tab:** the two sidebands as columns, and the phase as a hand. Drag across for Sideband and up for Phase.
+- **Echo tab:** drag either end of the filter curve.
+- **LFO tab:** pick a shape and a target. On the wave, drag across for the rate and up for the amount.
+- **Six dials** show what the encoders do on the open tab. Drag sideways on one to turn it, or tap a switch.
+
+| Shift | Echo | LFO |
+| --- | --- | --- |
+| ![Shift tab](docs/panel/shift.png) | ![Echo tab](docs/panel/echo.png) | ![LFO tab](docs/panel/lfo.png) |
+
+## Install
+
+Unzip the SP-16 ZIP on your computer. Drag `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the
+stick.
+
+## Build and test
+
+A desktop build with its tests:
+
+```sh
+cmake -S . -B build && cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The SP-16 build, in a container with the GCC 13.3 cross compiler for `arm-linux-gnueabi` and a glibc 2.13 sysroot. The
+script also checks the file and runs both test programs on an emulated Cortex-A9:
+
+```sh
+docker run --rm -v "$PWD":/work -w /work sp16-toolchain:v2-gcc13 sh tools/unit-check.sh
+```
+
+The release ZIP, `build-unit/Spirals-<version>-SP-16.zip`:
+
+```sh
+docker run --rm -v "$PWD":/work -w /work sp16-toolchain:v2-gcc13 cmake --build build-unit --target sp16-zip
+```
+
+`spirals-plugin-test <plug-in> --render FOLDER` writes a WAV of every preset, and `--shots FOLDER` pictures of the panel.
+`tools/cost.sh plugin` counts the instructions of each block, and `tools/sanitize.sh` runs the tests with the compiler's
+sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
+
+## What was tested
+
+On a Mac, on 64-bit Linux, and as the SP-16 build on an emulated Cortex-A9:
+
+- the sound engine (797 checks) and the whole plug-in as a host sees it (400,000 to 560,000 checks a run), with every
+  preset, every page, saved projects, sleep, and sound and screen on two threads
+- 122 scenes that must sound the same to the last bit on all three
+
+The Linux run also uses the address, undefined-behaviour and thread sanitizers. The SP-16 build passes the sp16plugins
+conformance check: 35 passed, none failed, and one skipped because it is for instruments.
+
+A block of 64 frames takes 5,100 to 30,200 instructions with the presets, 700 when nothing sounds, and 61,300 when every
+control moves at once. Those are counts from the emulator, not times. Version 0.1.0 has not run on an SP-16.
+
+## Donate
+
+If Spirals is useful to you, you can support its development at <https://ko-fi.com/hdslave>.
+
+## Licence
+
+hdslave Plug-in License 1.0, see [LICENSE.txt](LICENSE.txt). [THIRD_PARTY.md](THIRD_PARTY.md) names the parts by others.
+"TORAIZ" and "SP-16" are names of their owners' products. Spirals is an independent project.
