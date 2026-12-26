@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-hdslave-Plug-in-1.0
 //
 // The whole plug-in under tools/cost.sh, which counts the instructions between bench_begin and bench_end: each preset for
-// 64 frames, the first block after a rest, a silent track, everything moving at once, and the panel.
+// 64 frames, the first block after a rest, a silent track, everything moving at once, the panel, and what loading takes.
 //   plugin-bench          names the scenes
 //   plugin-bench SCENE    runs one
 #include "canvas.h"
@@ -25,7 +25,7 @@ const char* const kPresetScenes[] = {
     "plain-echo", "side-to-side", "soft-tape", "smoke-rings", "slow-climb", "sinking-ship", "ladder", "forever-up", "forever-down", "two-ways",
     "slow-ensemble", "barber-up", "barber-down", "turning-phase", "steel-plate", "rising-room", "cellar", "tuned-cloud", "bell-metal", "ring",
     "lost-station", "beat-tremolo", "throwing-dice", "opening-door", "pulled-tape"};
-const char* const kOther[] = {"wake", "asleep", "asleep-turned", "storm", "paint-full", "paint-moving", "paint-rings", "paint-lfo"};
+const char* const kOther[] = {"wake", "asleep", "asleep-turned", "storm", "paint-full", "paint-moving", "paint-rings", "paint-lfo", "load"};
 
 const void* noExtension(const clap_host_t*, const char*) { return nullptr; }
 void nothing(const clap_host_t*) {}
@@ -126,7 +126,11 @@ int main(int argc, char** argv)
     plugin->init(plugin);
     Spirals& w = *static_cast<Spirals*>(PluginBase::from(plugin));
     const bool preset = w.loadPreset(scene.c_str());
+    if (scene == "load")
+        bench_begin();
     plugin->activate(plugin, 44100.0, 1, 64);
+    if (scene == "load")
+        bench_end();
     plugin->start_processing(plugin);
     if (preset)
     {
@@ -170,7 +174,7 @@ int main(int argc, char** argv)
             block(i >= 1100);
         }
     }
-    else
+    else if (scene != "load")
     {
         w.loadPreset(scene == "paint-rings" ? "smoke-rings" : "sinking-ship");
         std::vector<uint32_t> pixels(780 * 285);

@@ -142,17 +142,22 @@ double sinc(double x) { return std::fabs(x) < 1e-9 ? 1.0 : std::sin(3.1415926535
 Kernels::Kernels()
 {
     std::memset(rows, 0, sizeof rows);
+    double wave[160]; // 64 is half a turn. The loudness below asks for a quarter of a million of these.
+    for (int n = 0; n < 160; ++n)
+        wave[n] = std::sin(3.14159265358979323846 * n / 64.0);
     // From 8 frames on, eight frames on each side: the weights with the least error below `pass`, and the least left above
     // `stop` (both in turns for each frame), of those whose sum is 1.
     for (int s = 0; s < kSpeeds; ++s)
     {
         const double pass = s == 0 ? 0.37 : 0.35 / kSpeed[s], stop = s == 0 ? 0.5 : std::min(0.575 / kSpeed[s], 0.4999);
+        double band[kTaps]; // the error's matrix: the same along each diagonal
+        for (int d = 0; d < kTaps; ++d)
+            band[d] = 2.0 * pass * sinc(2.0 * pass * d) + sinc(d) - 2.0 * stop * sinc(2.0 * stop * d);
         double m[kTaps][kTaps]; // its Cholesky factor
         for (int i = 0; i < kTaps; ++i)
             for (int j = 0; j <= i; ++j)
             {
-                const double d = i - j;
-                double x = 2.0 * pass * sinc(2.0 * pass * d) + sinc(d) - 2.0 * stop * sinc(2.0 * stop * d) + (i == j ? 1e-12 : 0.0);
+                double x = band[i - j] + (i == j ? 1e-12 : 0.0);
                 for (int k = 0; k < j; ++k)
                     x -= m[i][k] * m[j][k];
                 m[i][j] = i == j ? std::sqrt(x) : x / m[j][j];
@@ -194,8 +199,8 @@ Kernels::Kernels()
                     double re = 0.0, im = 0.0;
                     for (int j = 0; j < kTaps; ++j)
                     {
-                        re += w[p][j] * std::cos(3.14159265358979323846 * k * j / 64.0);
-                        im += w[p][j] * std::sin(3.14159265358979323846 * k * j / 64.0);
+                        re += w[p][j] * wave[k * j % 128 + 32];
+                        im += w[p][j] * wave[k * j % 128];
                     }
                     loudest = std::max(loudest, std::sqrt(re * re + im * im));
                 }
