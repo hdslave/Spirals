@@ -1173,27 +1173,48 @@ void testPainting()
     check(equal, "painting parts gives the same picture as painting all, first difference at " + std::to_string(wx) + ", " + std::to_string(wy));
     check(kept.guardsIntact() && whole.guardsIntact(), "nothing is painted outside the surface");
     // A surface of another size, on each page: the page is laid out anew and stays inside.
-    for (const auto& [wide, high] : {std::pair<int, int>{540, 197}, {401, 121}, {96, 48}, {21, 9}, {1, 1}})
+    for (const auto& [wide, high] : {std::pair<int, int>{540, 197}, {780, 160}, {300, 285}, {401, 121}, {96, 48}, {21, 9}, {1, 1}})
     {
-        Picture small;
-        auto t = small.surface();
-        t.width = static_cast<decltype(t.width)>(wide);
-        t.height = static_cast<decltype(t.height)>(high);
+        Picture small, all;
+        auto t = small.surface(), u = all.surface();
+        t.width = u.width = static_cast<decltype(t.width)>(wide);
+        t.height = u.height = static_cast<decltype(t.height)>(high);
+        const auto size = std::to_string(wide) + " by " + std::to_string(high);
+        // The first render lays out the new surface. A tap before that would hit the old layout.
+        t.now_ms = clock += 33;
+        p.screen->render(p.p, &t, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
         for (int tab = 0; tab < kAllPages; ++tab)
         {
-            p.screen->touch(p.p, SIXTEEN_TOUCH_DOWN, wide * (80 + 141 * tab) / 780, high * 268 / 285);
-            p.screen->touch(p.p, SIXTEEN_TOUCH_UP, wide * (80 + 141 * tab) / 780, high * 268 / 285);
-            for (int k = 0; k < 3; ++k)
+            tap(p, wide * (80 + 141 * tab) / 780, high * 268 / 285);
+            if (wide >= 96)
+                check(p.host.suggested == tab, "tab " + std::to_string(tab) + " opens at " + size);
+            // Compare the tab change, then the animation and occasional control changes.
+            for (int k = 0; k < (wide >= 96 ? 13 : 3); ++k)
             {
-                t.now_ms = clock += 33;
-                p.screen->render(p.p, &t, k == 0, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                if (wide >= 96 && k % 4 == 1)
+                {
+                    clap_param_info_t info{};
+                    p.params->get_info(p.p, static_cast<uint32_t>(rng.below(static_cast<int>(p.params->count(p.p)))), &info);
+                    p.set(info.name, info.min_value + (info.max_value - info.min_value) * rng.below(5) / 4.0);
+                }
+                p.run(1100, music);
+                t.now_ms = u.now_ms = clock += 33;
+                p.screen->render(p.p, &t, false, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                p.screen->render(p.p, &u, true, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+                int dx = 0, dy = 0;
+                if (! small.same(all, &dx, &dy))
+                {
+                    check(false, "partial repaint at " + size + " on tab " + std::to_string(tab) + " differs at " +
+                                     std::to_string(dx) + ", " + std::to_string(dy));
+                    break;
+                }
             }
         }
         bool inside = true;
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x)
                 inside = inside && ((x < wide && y < high) || *small.at(x, y) == 0x12345678u);
-        check(inside && small.guardsIntact(), "a surface of " + std::to_string(wide) + " by " + std::to_string(high) + " is painted inside its edges");
+        check(inside && small.guardsIntact() && all.guardsIntact(), "a surface of " + size + " is painted inside its edges");
     }
     if (down)
         p.screen->touch(p.p, SIXTEEN_TOUCH_UP, 0, 0);
