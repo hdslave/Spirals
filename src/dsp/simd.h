@@ -153,11 +153,13 @@ SPIRALS_INLINE U4 operator+(U4 a, U4 b) { return {vaddq_u32(a.v, b.v)}; }
 // The sine of four angles, given in turns times 2^32.
 SPIRALS_INLINE F4 sine(U4 angle)
 {
-    const uint32x4_t a = angle.v;
-    // The half of the circle on the left mirrors the one on the right.
-    const int32x4_t left = vshrq_n_s32(vreinterpretq_s32_u32(veorq_u32(a, vshlq_n_u32(a, 1))), 31);
-    const uint32x4_t mirrored = vsubq_u32(vdupq_n_u32(0x80000000u), a);
-    const float32x4_t x = vcvtq_n_f32_s32(vreinterpretq_s32_u32(vbslq_u32(vreinterpretq_u32_s32(left), mirrored, a)), 32), q = vmulq_f32(x, x);
+    // Fold the circle at a quarter turn. The antipode has distance
+    // 0x80000000, so keep the distance and subtraction unsigned.
+    const uint32x4_t top = quarterTurn().v;
+    const int32x4_t delta = vreinterpretq_s32_u32(vsubq_u32(angle.v, top));
+    const uint32x4_t distance = vreinterpretq_u32_s32(vabsq_s32(delta));
+    const int32x4_t folded = vreinterpretq_s32_u32(vsubq_u32(top, distance));
+    const float32x4_t x = vcvtq_n_f32_s32(folded, 32), q = vmulq_f32(x, x);
     float32x4_t y = vmlaq_f32(vdupq_n_f32(-76.549782f), q, vdupq_n_f32(39.536701f));
     y = vmlaq_f32(vdupq_n_f32(81.601004f), q, y);
     y = vmlaq_f32(vdupq_n_f32(-41.341655f), q, y);

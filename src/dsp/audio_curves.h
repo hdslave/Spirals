@@ -3,6 +3,9 @@
 
 #include "laws.h"
 
+#include <cstdint>
+#include <cstring>
+
 namespace spirals
 {
 
@@ -40,7 +43,8 @@ inline float audioRate(float knob)
         const double power = knobPower(9.9657842846620870436 * knob); // 1000^knob
         const double y = (power - 1.0) / 999.0 * 100.0;
         // Use the size before subtracting one, especially near zero.
-        const double error = power * 1e-12;
+        // Apply the same 1e-12 power bound as Delay, scaled to Hz.
+        const double error = power * (1e-12 * 100.0 / 999.0);
         const float lo = static_cast<float>(y - error);
         if (lo == static_cast<float>(y + error))
             return lo;
@@ -58,5 +62,25 @@ inline float audioDelay(float knob)
             return lo;
     }
     return static_cast<float>(delaySeconds(knob));
+}
+
+// Natural log for the tail estimate, for feedback in [1e-6, 0.9999].
+// Split x = m * 2^n with m near 1 to avoid cancellation at long tails.
+inline double feedbackLog(float x)
+{
+    uint32_t bits;
+    std::memcpy(&bits, &x, sizeof bits);
+    const int n = static_cast<int>((bits + 0x00400000u) >> 23) - 127;
+    bits -= static_cast<uint32_t>(n) << 23;
+    float mantissa;
+    std::memcpy(&mantissa, &bits, sizeof mantissa);
+    // 0.75 <= m < 1.5. log(m) = 2 atanh(z), |z| <= 1/5.
+    // Through z^21 the remaining terms are below 4e-17 relative.
+    const double m = mantissa, z = (m - 1.0) / (m + 1.0), z2 = z * z;
+    double p = 1.0 / 21.0;
+#pragma GCC unroll 10
+    for (int i = 19; i >= 1; i -= 2)
+        p = 1.0 / i + z2 * p;
+    return n * 0.69314718055994530942 + (2.0 * z) * p;
 }
 } // namespace spirals

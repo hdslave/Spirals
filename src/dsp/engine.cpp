@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-hdslave-Plug-in-1.0
 #include "engine.h"
 #include "audio_curves.h"
+#include "arm_ticks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -88,15 +89,21 @@ inline int32_t floorOf(double x)
 }
 inline int nearest(double x) { return floorOf(x + 0.5); }
 // To the nearest whole turn: -0.5 .. 0.5
-inline float wrapped(float turns) { return turns - static_cast<float>(nearest(turns)); }
+inline float wrapped(float turns)
+{
+    if (turns >= -0.5f && turns < 0.5f)
+        return turns;
+    return turns - static_cast<float>(nearest(turns));
+}
 inline uint32_t turnOf(double turns) { return static_cast<uint32_t>((turns - floorOf(turns)) * kTurn); }
 inline uint32_t turnOf(float turns) { return static_cast<uint32_t>(static_cast<int32_t>(wrapped(turns) * 4294967040.0f)); }
-inline float cosineOf(float turns)
+inline void sinCos(float turns, float& s, float& c)
 {
-    const uint32_t at = turnOf(turns) + 0x40000000u, all[4] = {at, at, at, at};
-    return highest(sine(angles(all)));
+    // Preserve the two original conversions, including the rounding of
+    // the quarter turn before multiplying by the phase scale.
+    const uint32_t at[4] = {turnOf(turns - 0.25f) + 0x40000000u, turnOf(turns) + 0x40000000u, 0, 0};
+    unpair(first(sine(angles(at))), &s, &c);
 }
-inline float sineOfTurns(float turns) { return cosineOf(turns - 0.25f); }
 inline void follow(float& x, float aim, float amount)
 {
     const float d = aim - x;
@@ -129,7 +136,7 @@ constexpr float kSpeed[kSpeeds] = {1.0f, 1.125f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f,
 // 16 weights for each of 129 places between two frames, the oldest frame first.
 struct Kernels
 {
-    alignas(kCacheLine) float rows[kSpeeds + 2][kPhases + 1][kTaps];
+    alignas(kCacheLine) float rows[kSpeeds + 2][kPhases + 1][2 * kTaps];
     Kernels();
 };
 const Kernels& kernels()
@@ -239,6 +246,12 @@ Kernels::Kernels()
         rows[kNearest][p][kTaps - 2] = static_cast<float>(1.0 - f);
         rows[kNearest][p][kTaps - 3] = static_cast<float>(f);
     }
+    // Keep the rounded difference beside each row. Every read now
+    // loads a contiguous row of weights and slopes.
+    for (auto& bank : rows)
+        for (int p = 0; p < kPhases; ++p)
+            for (int j = 0; j < kTaps; ++j)
+                bank[p][kTaps + j] = bank[p + 1][j] - bank[p][j];
 }
 
 // ---- Above full scale ----------------------------------------------------------------------------------------------
@@ -347,9 +360,22 @@ uint32_t Engine::tail() const
     const Controls& c = controls;
     if (c.feedback > 0.9999f)
         return UINT32_MAX;
-    const double repeats = c.feedback < 1e-6f ? 1.0 : 1.0 + std::log(1e-6) / std::log(static_cast<double>(c.feedback));
-    const double frames = (std::min(repeats, 100000.0) + 1.0) * (kLongest + 0.2) * rate_;
-    return frames < 2.0e9 ? static_cast<uint32_t>(frames) : UINT32_MAX;
+    const auto framesFor = [&](double repeats) {
+        return (std::min(repeats, 100000.0) + 1.0) * (kLongest + 0.2) * rate_;
+    };
+    const auto length = [](double frames) {
+        return frames < 2.0e9 ? static_cast<uint32_t>(frames) : UINT32_MAX;
+    };
+    if (c.feedback < 1e-6f)
+        return length(framesFor(1.0));
+    // Only the integer frame count is observable. Near an integer or
+    // the infinite-tail threshold, retain the full library calculation.
+    const double frames = framesFor(1.0 + std::log(1e-6) / feedbackLog(c.feedback));
+    const double error = frames * 1e-12;
+    const uint32_t low = length(frames - error);
+    if (low == length(frames + error))
+        return low;
+    return length(framesFor(1.0 + std::log(1e-6) / std::log(static_cast<double>(c.feedback))));
 }
 
 // ---- Every 16 frames ----------------------------------------------------------------------------------------------
@@ -362,15 +388,6 @@ void Engine::Glide::to(float x)
 }
 
 // For the frame loops: four values at the start of the tick, or where they stay, and what each frame adds to them.
-void Engine::ramp(float (&r)[8], bool moving, const Glide& a, const Glide& b, const Glide& c, const Glide& d)
-{
-    const Glide* const g[4] = {&a, &b, &c, &d};
-    for (int i = 0; i < 4; ++i)
-    {
-        r[i] = moving ? g[i]->now : g[i]->end;
-        r[4 + i] = g[i]->step;
-    }
-}
 void Engine::ramp(float (&r)[8], bool moving, const Glide& g)
 {
     store4(r, all(moving ? g.now : g.end));
@@ -556,9 +573,10 @@ void Engine::wave()
         break;
     }
     default:
-        lfoRaw_ = sineOfTurns(p);
+        float cosine;
+        sinCos(p, lfoRaw_, cosine);
         if (depth_[kToDelay] != 0.0f)
-            lfoSum_ = -cosineOf(p);
+            lfoSum_ = -cosine;
         break;
     }
 }
@@ -569,8 +587,13 @@ void Engine::updateMix()
     if (mix != mixSeen_)
     {
         mixSeen_ = mix;
-        dryAim_ = mix <= 0.0f ? 1.0f : mix >= 1.0f ? 0.0f : cosineOf(0.25f * mix);
-        wetAim_ = mix <= 0.0f ? 0.0f : mix >= 1.0f ? 1.0f : sineOfTurns(0.25f * mix);
+        if (mix <= 0.0f || mix >= 1.0f)
+        {
+            dryAim_ = mix <= 0.0f ? 1.0f : 0.0f;
+            wetAim_ = 1.0f - dryAim_;
+        }
+        else
+            sinCos(0.25f * mix, wetAim_, dryAim_);
     }
 }
 
@@ -578,42 +601,65 @@ void Engine::moveLevels(bool now)
 {
     const Controls& c = controls;
     updateMix();
-    const auto move = [&](Glide& g, float aim) {
+    // Track the four continuous levels together. The two switches
+    // keep their own ramps so they can finish independently.
+    const float feedback = c.feedback * limit_;
+    const float targets[4] = {feedback, dryAim_, wetAim_, c.sideband};
+    const F4 aim = load4(targets), from = now ? aim : load4(levelEnd_);
+    const F4 difference = aim - from;
+#if SPIRALS_NEON
+    const F4 end{vbslq_f32(vcltq_f32(vabsq_f32(difference.v), vdupq_n_f32(1e-5f)), aim.v, plus(from, difference, all(follow_)).v)};
+#else
+    F4 end = from;
+    for (int i = 0; i < 4; ++i)
+        follow(end.v[i], targets[i], follow_);
+#endif
+    const F4 steps = (end - from) * all(1.0f / kTick);
+    float before[4], step[4];
+    store4(before, from);
+    store4(step, steps);
+    store4(levelEnd_, end);
+    const auto move = [&](Glide& g, float target) {
         if (now)
-            return g.jump(aim);
+            return g.jump(target);
         float x = g.end;
-        follow(x, aim, follow_);
+        follow(x, target, follow_);
         g.to(x);
     };
-    const float feedback = c.feedback * limit_;
-    move(feedback_, feedback);
-    move(dry_, dryAim_);
-    move(wet_, wetAim_);
-    move(cross_, c.cross ? 1.0f : 0.0f);
-    move(side_, c.sideband);
-    move(clean_, c.antiReflect ? 1.0f : 0.0f);
-    const bool cleaning = clean_.now != 0.0f || clean_.end != 0.0f;
-    if (cleaning && ! cleaning_)
-        std::memset(&cleaner_, 0, sizeof cleaner_);
-    cleaning_ = cleaning;
-    crossing_ = cross_.now != 0.0f || cross_.end != 0.0f;
-    looping_ = feedback_.now != 0.0f || feedback_.end != 0.0f;
-    feedbackMost_ = higher(absolute(feedback_.now), absolute(feedback_.end));
+    // A settled switch has the same ramp for both moving and
+    // stationary levels. Only a switch change needs to rebuild it.
+    const float cross = c.cross ? 1.0f : 0.0f, clean = c.antiReflect ? 1.0f : 0.0f;
+    if (now || ! cross_.stands(cross) || ! clean_.stands(clean))
+    {
+        move(cross_, cross);
+        move(clean_, clean);
+        const bool cleaning = clean_.now != 0.0f || clean_.end != 0.0f;
+        if (cleaning && ! cleaning_)
+            std::memset(&cleaner_, 0, sizeof cleaner_);
+        cleaning_ = cleaning;
+        crossing_ = cross_.now != 0.0f || cross_.end != 0.0f;
+        ramp(cleanRamp_, true, clean_);
+        ramp(crossRamp_, true, cross_);
+    }
+    looping_ = before[0] != 0.0f || levelEnd_[0] != 0.0f;
+    feedbackMost_ = higher(absolute(before[0]), absolute(levelEnd_[0]));
     risky_ = 2.0f * feedbackMost_ * feedbackMost_ > 1.0f && ! (clean_.now == 1.0f && clean_.end == 1.0f);
     if (! looping_)
         std::memset(back_, 0, sizeof back_);
 
-    turnMoves_ = side_.step != 0.0f || clean_.step != 0.0f;
-    upper_ = ! turnMoves_ && side_.end == 1.0f;
-    ramp(sideRamp_, turnMoves_, side_);
-    ramp(cleanRamp_, turnMoves_, clean_);
-    levelsMove_ = feedback_.step != 0.0f || dry_.step != 0.0f || wet_.step != 0.0f || cross_.step != 0.0f;
-    ramp(feedbackRamp_, levelsMove_, feedback_);
-    ramp(dryRamp_, levelsMove_, dry_);
-    ramp(wetRamp_, levelsMove_, wet_);
-    ramp(crossRamp_, levelsMove_, cross_);
-    levelsStand_ = feedback_.stands(feedback) && dry_.stands(dryAim_) && wet_.stands(wetAim_) && cross_.stands(c.cross ? 1.0f : 0.0f) &&
-                   side_.stands(c.sideband) && clean_.stands(c.antiReflect ? 1.0f : 0.0f);
+    const auto set = [&](float* r, int lane, bool moving) {
+        store4(r, all(moving ? before[lane] : levelEnd_[lane]));
+        store4(r + 4, all(step[lane]));
+    };
+    turnMoves_ = step[3] != 0.0f || clean_.step != 0.0f;
+    upper_ = ! turnMoves_ && levelEnd_[3] == 1.0f;
+    set(sideRamp_, 3, turnMoves_);
+    levelsMove_ = step[0] != 0.0f || step[1] != 0.0f || step[2] != 0.0f || cross_.step != 0.0f;
+    set(feedbackRamp_, 0, levelsMove_);
+    set(dryRamp_, 1, levelsMove_);
+    set(wetRamp_, 2, levelsMove_);
+    levelsStand_ = ! levelsMove_ && ! turnMoves_ && highest(size(difference)) == 0.0f &&
+                   cross_.stands(c.cross ? 1.0f : 0.0f) && clean_.stands(c.antiReflect ? 1.0f : 0.0f);
 }
 
 void Engine::moveShift(const Song& song, bool now)
@@ -720,6 +766,12 @@ void Engine::moveShift(const Song& song, bool now)
     // The network starts from silence, so it runs for a while before it is heard.
     constexpr int kWarm = 6;
     warm_ = idle ? 0 : now ? kWarm : std::min(warm_ + 1, kWarm);
+    if (! now && warm_ == kWarm && ! joining_ && ! passing_ && straight_.end == 0.0f)
+    {
+        // The shifter is fully in the path. No straight signal to ramp.
+        shiftStands_ = stands;
+        return;
+    }
     const float aim = idle || warm_ < kWarm ? 1.0f : 0.0f;
     float past = straight_.end;
     // Ease out of a final sub-step. Its bend rounded to zero before the shifter could fade out.
@@ -764,7 +816,7 @@ void Engine::moveEdges()
         // Advance the guard even where the path around the low-pass was already silent. In that
         // case the coefficients and mix still stand until the knob or the LFO moves.
         for (int i = 0; i < 2; ++i)
-            if (open_[i].end != 0.0f)
+            if (open_[i] != 0.0f)
             {
                 lowSeen_[i] = -1.0f;
                 filtersStand_ = false;
@@ -777,12 +829,6 @@ void Engine::moveFilters(bool now)
 {
     const Controls& c = controls;
     const float amount = now ? 1.0f : follow_;
-    const auto go = [&](Glide& g, float x) { now ? g.jump(x) : g.to(x); };
-    const auto set = [&](Glide (&g)[3], const Svf& s) {
-        go(g[0], s.keep);
-        go(g[1], s.in);
-        go(g[2], s.through);
-    };
     const auto turn = static_cast<float>(3.14159265358979 / rate_);
 
     follow(highKnob_, c.highPass, amount);
@@ -792,24 +838,19 @@ void Engine::moveFilters(bool now)
         const float octaves = highKnob_ * kHighPassOctaves;
         const float hertz = octaves < kHighPassFoot ? 5.0f * exp2Of(octaves * ((kHighPassFoot + 2.0f) / kHighPassFoot)) : 20.0f * exp2Of(octaves);
         const float least = shut_[0] * static_cast<float>(14.0 / 44100.0 * rate_);
-        set(highCoef_, svf(tangent(higher(hertz, least) * turn)));
+        highCoef_ = svf(tangent(higher(hertz, least) * turn));
     }
-    else
-        for (Glide& g : highCoef_)
-            g.to(g.end);
 
     follow(lowKnob_, c.lowPass, amount);
-    for (int i = 0; i < 2; ++i)
+    // Equal targets only share ramps once their starting values match.
+    // Invalidate both together when an edge guard changes.
+    const bool shared = (! c.stereo || depth_[kToLowPass] == 0.0f) && (now || (lowSeen_[0] >= 0.0f && lowSeen_[0] == lowSeen_[1]));
+    for (int i = 0; i < (shared ? 1 : 2); ++i)
     {
         const float moved = 5.0f * depth_[kToLowPass] * lfoSmooth_ * (i == 1 && c.stereo ? -1.0f : 1.0f);
         const float octave = clampTo(lowKnob_ * kLowPassOctaves + moved, 0.0f, kLowPassOctaves);
         if (! now && octave == lowSeen_[i])
-        {
-            for (Glide& g : lowCoef_[i])
-                g.to(g.end);
-            open_[i].to(open_[i].end);
             continue;
-        }
         lowSeen_[i] = octave;
         // Near the end of the range the filter keeps its shape below 20 kHz instead of folding over, and at the end it lets
         // everything through.
@@ -818,24 +859,39 @@ void Engine::moveFilters(bool now)
         float place = hertz;
         if (hertz > knee)
             place = std::min(knee + (top - knee) * (hertz - knee) / std::max(40000.0f - knee, 1.0f), top);
-        set(lowCoef_[i], svf(tangent(place * turn) * hertz / place));
+        lowCoef_[i] = svf(tangent(place * turn) * hertz / place);
         const float most = 1.0f - 0.4f * shut_[1];
-        go(open_[i], clampTo((octave - (kLowPassOctaves - 0.5f)) * 2.0f, 0.0f, most));
+        open_[i] = clampTo((octave - (kLowPassOctaves - 0.5f)) * 2.0f, 0.0f, most);
     }
 
-    bool moves = open_[0].step != 0.0f || open_[1].step != 0.0f, stands = open_[0].stands() && open_[1].stands();
-    for (const auto* g : {&highCoef_, &lowCoef_[0], &lowCoef_[1]})
-        for (const Glide& x : *g)
-        {
-            moves = moves || x.step != 0.0f;
-            stands = stands && x.stands();
-        }
-    filtersMove_ = moves;
-    filtersStand_ = stands && highKnob_ == c.highPass && lowKnob_ == c.lowPass && depth_[kToLowPass] == 0.0f;
-    for (int i = 0; i < 3; ++i)
-        ramp(filterRamp_[i], moves, highCoef_[i], highCoef_[i], lowCoef_[0][i], lowCoef_[1][i]);
-    ramp(openRamp_, moves, open_[0], open_[1], open_[0], open_[1]);
-    lowOpen_ = open_[0].now == 1.0f && open_[0].end == 1.0f && open_[1].now == 1.0f && open_[1].end == 1.0f;
+    if (shared)
+    {
+        lowSeen_[1] = lowSeen_[0];
+        lowCoef_[1] = lowCoef_[0];
+        open_[1] = open_[0];
+    }
+
+    // Build the ramps in playback order: a stereo high-pass and the
+    // previous frame's stereo low-pass advance in the same vector.
+    F4 largest = all(0.0f);
+    const auto line = [&](float* r, F4& end, F4 to) {
+        const F4 from = now ? to : end, step = (to - from) * all(1.0f / kTick);
+        largest = higher(largest, size(step));
+        store4(r, from);
+        store4(r + 4, step);
+        end = to;
+    };
+    const auto coefficients = [&](int i, float Svf::*value) {
+        line(filterRamp_[i], filterEnd_[i], join(both(highCoef_.*value), pair(&(lowCoef_[0].*value), &(lowCoef_[1].*value))));
+    };
+    coefficients(0, &Svf::keep);
+    coefficients(1, &Svf::in);
+    coefficients(2, &Svf::through);
+    const F2 open = load2(open_);
+    line(openRamp_, filterEnd_[3], join(open, open));
+    filtersMove_ = highest(largest) != 0.0f;
+    filtersStand_ = ! filtersMove_ && highKnob_ == c.highPass && lowKnob_ == c.lowPass && depth_[kToLowPass] == 0.0f;
+    lowOpen_ = openRamp_[0] == 1.0f && open_[0] == 1.0f && openRamp_[1] == 1.0f && open_[1] == 1.0f;
     if (lowOpen_)
         std::memset(low_, 0, sizeof low_);
 }
@@ -848,12 +904,29 @@ void Engine::moveSmear(bool now)
         smearSeen_ = c.smear;
         const float size = c.smear * (0.25f + 0.75f * c.smear) * static_cast<float>(rate_) * 0.001f;
         float sum = 0.0f;
+#if SPIRALS_NEON
+        // The lengths are positive and round to whole frames. Even at the
+        // highest sample rate their sum is an exact integer in a float.
+        float32x4_t total = vdupq_n_f32(0.0f);
+        for (int k = 0; k < kStages; k += 2)
+        {
+            float32x4_t lengths;
+            std::memcpy(&lengths, kLengths + k, sizeof lengths);
+            const float32x4_t samples = vaddq_f32(vdupq_n_f32(0.5f), vmulq_n_f32(lengths, size));
+            const float32x4_t aim = vcvtq_f32_s32(vmaxq_s32(vdupq_n_s32(1), vcvtq_s32_f32(samples)));
+            std::memcpy(lengthAim_ + k, &aim, sizeof aim);
+            total = vaddq_f32(total, aim);
+        }
+        const float32x2_t pair = vadd_f32(vget_low_f32(total), vget_high_f32(total));
+        sum = vget_lane_f32(vpadd_f32(pair, pair), 0);
+#else
         for (int k = 0; k < kStages; ++k)
             for (int i = 0; i < 2; ++i)
             {
                 lengthAim_[k][i] = static_cast<float>(std::max(1, nearest(kLengths[k][i] * size)));
                 sum += lengthAim_[k][i];
             }
+#endif
         smearDelay_ = c.smear > 0.0f ? 0.5f * sum : 0.0f;
     }
     const bool wanted = c.smear > 0.0f;
@@ -867,9 +940,13 @@ void Engine::moveSmear(bool now)
         std::memcpy(lengthEnd_, lengthAim_, sizeof lengthEnd_);
         smearMix_.jump(0.0f);
     }
-    float mix = smearMix_.end;
-    follow(mix, wanted ? 1.0f : 0.0f, now ? 1.0f : follow_);
-    now ? smearMix_.jump(mix) : smearMix_.to(mix);
+    if (now || ! wanted || ! smearMix_.stands(1.0f))
+    {
+        float mix = smearMix_.end;
+        follow(mix, wanted ? 1.0f : 0.0f, now ? 1.0f : follow_);
+        now ? smearMix_.jump(mix) : smearMix_.to(mix);
+        ramp(smearMixRamp_, true, smearMix_);
+    }
     if (wanted)
     {
         const float rest = 1.0f - c.smear, r2 = rest * rest, aim = 0.64f * (1.0f - r2 * r2 * rest);
@@ -883,10 +960,41 @@ void Engine::moveSmear(bool now)
     smearing_ = wanted || smearMix_.now > 0.0f || smearMix_.end > 0.0f;
     smearMoves_ = smearGain_.step != 0.0f || smearMix_.step != 0.0f;
     ramp(smearGainRamp_, true, smearGain_);
-    ramp(smearMixRamp_, true, smearMix_);
     smearStands_ = arrived && smearGain_.stands() && smearMix_.stands(wanted ? 1.0f : 0.0f);
     if (! smearing_)
         return;
+#if SPIRALS_NEON
+    uint32x4_t same = vdupq_n_u32(~0u);
+    int32x4_t least = vdupq_n_s32(INT32_MAX);
+    for (int k = 0; k < kStages; k += 2)
+    {
+        float32x4_t from, aim;
+        std::memcpy(&from, lengthEnd_ + k, sizeof from);
+        std::memcpy(&aim, lengthAim_ + k, sizeof aim);
+        const float32x4_t d = vsubq_f32(aim, from);
+        const float32x4_t delta = vmaxq_f32(vdupq_n_f32(-4.0f), vminq_f32(vdupq_n_f32(4.0f), vmulq_n_f32(d, followLength_)));
+        const float32x4_t end = vbslq_f32(vcltq_f32(vabsq_f32(d), vdupq_n_f32(0.01f)), aim, vaddq_f32(from, delta));
+        const int32x4_t at = vcvtq_n_s32_f32(from, 16);
+        const int32x4_t step = vshrq_n_s32(vsubq_s32(vcvtq_n_s32_f32(end, 16), at), 4);
+        std::memcpy(lengthEnd_ + k, &end, sizeof end);
+        std::memcpy(backAt_ + k, &at, sizeof at);
+        std::memcpy(backStep_ + k, &step, sizeof step);
+        same = vandq_u32(same, vceqq_f32(from, aim));
+        least = vminq_s32(least, vminq_s32(at, vaddq_s32(at, vshlq_n_s32(step, 4))));
+    }
+    const uint32x2_t match = vand_u32(vget_low_u32(same), vget_high_u32(same));
+    const bool fixed = vget_lane_u32(vpmin_u32(match, match), 0) != 0;
+    smearStands_ = smearStands_ && fixed;
+    const int32x2_t near = vmin_s32(vget_low_s32(least), vget_high_s32(least));
+    const int shortest = vget_lane_s32(vpmin_s32(near, near), 0);
+    longTaps_ = shortest >= (kTick << 16);
+    if (shortest >= (5 << 16))
+    {
+        std::memset(smearShort_, 0, sizeof smearShort_);
+        smearSteady_ = fixed;
+        return;
+    }
+#else
     for (int k = 0; k < kStages; ++k)
         for (int i = 0; i < 2; ++i)
         {
@@ -897,6 +1005,7 @@ void Engine::moveSmear(bool now)
             backStep_[k][i] = (static_cast<int32_t>(lengthEnd_[k][i] * 65536.0f) - backAt_[k][i]) >> 4;
             smearStands_ = smearStands_ && from == lengthAim_[k][i];
         }
+#endif
     // Four frames at a time need a stretch of four, or of five where the place is between two frames.
     smearSteady_ = true;
     for (int k = 0; k < kStages; ++k)
@@ -1110,6 +1219,19 @@ void Engine::oscillate()
             }
             return;
         }
+#if SPIRALS_NEON
+        const uint32x4_t index = {0, 1, 2, 3}, curve = {0, 0, 1, 3}, delta = {6, 10, 14, 18};
+        U4 here{vmlaq_n_u32(vmlaq_n_u32(vdupq_n_u32(a), index, d), curve, b)};
+        U4 step{vmlaq_n_u32(vdupq_n_u32(4 * d), delta, b)};
+        const U4 more{vdupq_n_u32(16 * b)};
+        for (int k = 0; k < 4; ++k)
+        {
+            s[k] = sine(here);
+            c[k] = sine(here + quarterTurn());
+            here = here + step;
+            step = step + more;
+        }
+#else
         uint32_t at[4] = {a, a + d, a + 2 * d + b, a + 3 * d + 3 * b};
         for (uint32_t k = 0; k < 4; ++k)
         {
@@ -1120,6 +1242,7 @@ void Engine::oscillate()
             for (uint32_t j = 0; j < 4; ++j)
                 at[j] += 4 * d + (6 + 4 * (4 * k + j)) * b;
         }
+#endif
     };
     F4 sl[4], cl[4], sr[4], cr[4];
     wave(0, sl, cl);
@@ -1142,7 +1265,7 @@ void Engine::oscillate()
 void Engine::watchEdges()
 {
     constexpr float kMuch = 4.0f, kMost = 6.0f; // as powers of e: 17 and 26 dB
-    const float loop = feedbackMost_ * feedbackMost_, side = absolute(side_.end);
+    const float loop = feedbackMost_ * feedbackMost_, side = absolute(levelEnd_[3]);
     // The LFO meets the same sound at the same angle again and again, and on DELAY it also squeezes it together.
     const bool squeezes = depth_[kToDelay] != 0.0f, swings = squeezes || depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f;
     const float gain[2] = {squeezes ? 1.0f : lowEdge_, 1.0f}; // how much of the 3 dB gets through the high-pass, at 5 Hz or above
@@ -1154,7 +1277,7 @@ void Engine::watchEdges()
     for (int i = 0; i < 2 && shifting && ! swings; ++i)
     {
         const auto by = static_cast<float>(static_cast<int32_t>(advance_[i]));
-        const float c = cosine_[2 * kTick - 2 + i], s = side_.end * sine_[2 * kTick - 2 + i], tilt = 2.0f * c * s;
+        const float c = cosine_[2 * kTick - 2 + i], s = levelEnd_[3] * sine_[2 * kTick - 2 + i], tilt = 2.0f * c * s;
         for (int k = 0; k < 2; ++k)
         {
             const float worst = 1.0f + side * side * gain[k];
@@ -1162,7 +1285,7 @@ void Engine::watchEdges()
                 more[k] = higher(more[k], loop * (c * c + s * s + higher(k == 0 ? -tilt : tilt, 0.0f) * gain[k]) - 1.0f);
             else if (absolute(by) < static_cast<float>(1 << 22)) // each repeat may meet the worst angle
                 more[k] = higher(more[k], loop * worst - 1.0f);
-            else if ((k == 0) == (by * side_.end < 0.0f))
+            else if ((k == 0) == (by * levelEnd_[3] < 0.0f))
             {
                 // Faster than 43 Hz at 44.1 kHz: a repeat takes it away from the edge in two halves, and the next one brings
                 // both back together.
@@ -1247,7 +1370,7 @@ struct Engine::Place
         for (int k = 0; k < 4; ++k)
         {
             const F4 low = load4(row + 4 * k);
-            h[k] = plus(low, load4(row + kTaps + 4 * k) - low, t);
+            h[k] = plus(low, load4(row + kTaps + 4 * k), t);
         }
         return line + 2 * (from < 0 ? from + size : from);
     }
@@ -1270,8 +1393,8 @@ struct Engine::Place
     }
 
     const float* line = nullptr;
-    const float (*rows)[16] = nullptr;
-    const float (*kernels)[129][16] = nullptr;
+    const float (*rows)[2 * kTaps] = nullptr;
+    const float (*kernels)[kPhases + 1][2 * kTaps] = nullptr;
     int size = 0, at = 0, base = 0;
     int32_t place = 0, step = 0, more = 0;
 };
@@ -1286,6 +1409,16 @@ template <int Frames> void Engine::read(float* out, int count) const
             store2(out + 2 * n, l.both());
         return;
     }
+#if SPIRALS_ARM_TICKS
+    // ahead_ == kTick requires a minimum delay of at least kTick + 7
+    // across all three control points for a fractional read.
+    if (Frames == kTick && ahead_ == kTick)
+    {
+        arm::readSide<0>(line_, size_, write_ - 8 - base_[0], l.rows, place24_[0], step24_[0], more24_[0], out);
+        arm::readSide<1>(line_, size_, write_ - 8 - base_[1], kernels_[speed_[1]], place24_[1], step24_[1], more24_[1], out + 1);
+        return;
+    }
+#endif
     for (int n = 0; n < frames; ++n)
         storeFirst(out + 2 * n, l.one<0>());
     Place r(*this, 1);
@@ -1374,7 +1507,87 @@ template <bool Moving, int Frames> void Engine::smear(const float* in, float* ou
     const Way<Moving> gain(smearGainRamp_), mix(smearMixRamp_);
     const F4 four = all(4.0f), start = timesOf<Moving>(at_, kFourTimes);
     const int write = smearWrite_, again = write < kGuard ? smearSize_ : 0; // the guard behind the end, right away
-    // Integer taps use the same four-frame loop when the guard wraps.
+#if SPIRALS_NEON
+    // Four consecutive frames move by at most 3/4 of a frame. Their
+    // integer offsets differ by at most one, so six samples supply
+    // both neighbours for every tap, even across the ring boundary.
+    const bool gliding = Frames == kTick && ! smearSteady_ && longTaps_;
+    if (gliding)
+    {
+        F4 g[4];
+        F4 t = start;
+        for (int n = 0; n < 4; ++n)
+        {
+            g[n] = gain.at(t);
+            onward<Moving>(t, four);
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            F4 x[4];
+            for (int n = 0; n < 4; ++n)
+                x[n] = load4(y[i] + 4 * n);
+            for (int k = 0; k < kStages; ++k)
+            {
+                float* const ring = smear_[k][i];
+                const int glide = backStep_[k][i];
+                const int bias = std::min(3 * glide, 0);
+                int back = backAt_[k][i] + bias;
+                const int32x4_t indices = {0, 1, 2, 3};
+                const int32x4_t distance = vmlaq_s32(vdupq_n_s32(-bias), indices, vdupq_n_s32(glide));
+#if SPIRALS_ARM_TICKS
+                arm::smearStage(x, g, ring, write, smearMask_, back, glide, distance);
+#else
+                float* const now = ring + write;
+                if (glide != 0 || (back & 0xffff))
+                {
+                    for (int n = 0; n < 4; ++n)
+                    {
+                        const float* const p = ring + ((write + 4 * n - 2 - (back >> 16)) & smearMask_);
+                        const uint32x4_t parts = vreinterpretq_u32_s32(vaddq_s32(vdupq_n_s32(back & 0xffff), distance));
+                        const uint32x4_t older = vcgeq_u32(parts, vdupq_n_u32(1u << 16));
+                        const float32x4_t a = vld1q_f32(p), b = vld1q_f32(p + 1), c = vld1q_f32(p + 2);
+                        const F4 before{vbslq_f32(older, a, b)}, after{vbslq_f32(older, b, c)};
+                        const F4 late = plus(after, before - after, parts16({parts}));
+                        const F4 into = plus(x[n], g[n], late);
+                        store4(now + 4 * n, into);
+                        x[n] = less(late, g[n], into);
+                        back += 4 * glide;
+                    }
+                }
+                else
+                {
+                    const float* from = ring + ((write - (back >> 16)) & smearMask_);
+                    SPIRALS_UNROLL
+                    for (int n = 0; n < 4; ++n)
+                    {
+                        const F4 late = load4(from + 4 * n);
+                        const F4 into = plus(x[n], g[n], late);
+                        store4(now + 4 * n, into);
+                        x[n] = less(late, g[n], into);
+                    }
+                }
+#endif
+            }
+            for (int n = 0; n < 4; ++n)
+                store4(y[i] + 4 * n, x[n]);
+        }
+        // Only the next tick can read any of these writes. Copy the
+        // guard once after both channels have passed through all stages.
+        if (again)
+            for (const auto& stage : smear_)
+                for (float* ring : stage)
+                {
+                    float* const now = ring + write;
+#if SPIRALS_ARM_TICKS
+                    arm::copyGuard(now, again);
+#else
+                    std::memcpy(now + again, now, sizeof(float) * kTick);
+#endif
+                }
+    }
+#else
+    const bool gliding = false;
+#endif
     const bool plain = smearSteady_;
     for (int k = 0; k < kStages && plain; ++k)
     {
@@ -1401,7 +1614,7 @@ template <bool Moving, int Frames> void Engine::smear(const float* in, float* ou
             onward<Moving>(t, four);
         });
     }
-    for (int k = 0; k < kStages && ! plain; ++k)
+    for (int k = 0; k < kStages && ! plain && ! gliding; ++k)
     {
         if (smearShort_[k])
         {
@@ -1501,6 +1714,11 @@ template <bool Moving, int Frames> void Engine::filter(const float* in, float* o
     F2 y = highOnly(load2(in), all(now));
     F4 s1 = join(h1, load2(low_[0])), s2 = join(h2, load2(low_[1]));
     F4 t = join(both(now + 1.0f), both(now));
+#if SPIRALS_ARM_TICKS
+    if constexpr (Moving && Frames == kTick)
+        arm::filter(in, out, filterRamp_, join(second(open.from), second(open.slope)), join(soft, half), s1, s2, t, y);
+    else
+#endif
     for (int n = 1; n < frames; ++n)
     {
         const F4 x = join(load2(in + 2 * n), y), aa = a.at(t);
@@ -1530,6 +1748,10 @@ template <bool Moving, int Frames> void Engine::filter(const float* in, float* o
 // processor takes a dozen cycles for each result.
 template <int Frames, bool Last, bool Late> SPIRALS_INLINE void sections(float (*past)[4], const float* gains, const float* in, float* out, int frames)
 {
+#if SPIRALS_ARM_TICKS
+    if constexpr (Frames == kTick)
+        return arm::sections<Last, Late>(past, gains, in, out);
+#endif
     const F2 gain = load2(gains), gain3 = load2(gains + 2);
     F4 x = load4(past[0]), a = load4(past[1]), b = load4(past[2]), c = load4(past[3]), a0 = a, b0 = b; // the last ones, and those before
     const auto give = [&](float* to, F4 y) {
@@ -1601,6 +1823,9 @@ template <bool Moving, bool Upper, int Frames> float Engine::shift(float* x, int
         });
         return highest(most);
     }
+#if defined(__arm__) && SPIRALS_NEON
+#pragma GCC unroll 2
+#endif
     for (int n = 0; n < frames; n += 2)
     {
         const F4 real = load4(a + 2 * n), late = load4(b + 2 * n), s = load4(sine + 2 * n), c = load4(cosine + 2 * n);
@@ -1612,7 +1837,29 @@ template <bool Moving, bool Upper, int Frames> float Engine::shift(float* x, int
     // What went below 0 Hz or above half the sample rate now turns the other way round, and cancels here.
     quarter<Frames>(cleaner_, x, other, a, b, frames);
     t = start;
+    if (Moving && crossing_ && ! joining_)
+    {
+        // Crossing replaces the peak of the shifter. Take the peak
+        // once, after the crossfade, while the samples are still here.
+        const Way<true> cross(crossRamp_);
+#if defined(__arm__) && SPIRALS_NEON
+#pragma GCC unroll 2
+#endif
+        for (int n = 0; n < frames; n += 2)
+        {
+            const F4 dirty = load4(x + 2 * n), kept = (load4(a + 2 * n) - load4(b + 2 * n)) * all(0.5f);
+            const F4 before = plus(dirty, kept - dirty, clean.at(t));
+            const F4 y = plus(before, swapped(before) - before, cross.at(t));
+            store4(x + 2 * n, y);
+            most = higher(most, size(y));
+            t = t + two;
+        }
+        return highest(most);
+    }
     const F4 half = all(0.5f);
+#if defined(__arm__) && SPIRALS_NEON
+#pragma GCC unroll 2
+#endif
     for (int n = 0; n < frames; n += 2)
     {
         const F4 dirty = load4(x + 2 * n), kept = (load4(a + 2 * n) - load4(b + 2 * n)) * half, y = plus(dirty, kept - dirty, clean.at(t));
@@ -1658,7 +1905,8 @@ template <bool Moving, int Frames> void Engine::finish(const float* inL, const f
 {
     const int frames = Frames ? Frames : count;
     const F4 two = all(2.0f), start = timesOf<Moving>(at_, kPairTimes);
-    if (crossing_)
+    // A moving shifter can already have crossed the cleaned signal.
+    if (crossing_ && ! (turnMoves_ && cleaning_ && ! passing_ && ! joining_))
     {
         const Way<Moving> cross(crossRamp_);
         F4 t = start, most = all(0.0f);
@@ -1705,13 +1953,21 @@ template <bool Moving, int Frames> void Engine::finish(const float* inL, const f
     };
     F4 t = start;
     if (looping_ && ! bends)
-        each<Frames, 2>(frames, [&](int n) {
+    {
+#if SPIRALS_ARM_TICKS
+        if constexpr (Moving && Frames == kTick)
+            arm::finish(inL, inR, x, line, outL, outR, feedbackRamp_, dryRamp_, wetRamp_, t, step, direct, loud, heardMost);
+        else
+#endif
+        for (int n = 0; n < frames; n += 2)
+        {
             const F4 in = twoFrames(inL + n, inR + n), y = load4(x + 2 * n), into = plus(in, y, feedback.at(t));
             store4(line + 2 * n, into);
             loud = higher(loud, size(into));
             mix(n, in, y, t);
             onward<Moving>(t, two);
-        });
+        }
+    }
     else
         for (int n = 0; n < frames; n += 2)
         {

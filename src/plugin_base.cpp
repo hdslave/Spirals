@@ -27,6 +27,10 @@ PluginBase::PluginBase(const clap_host_t* host, const PluginDef& def) : host_(ho
 
 int PluginBase::indexOf(clap_id id) const
 {
+    // Spirals assigns ids in order, starting at one. Keep the search for
+    // non-contiguous ids and check the candidate before using it.
+    if (id - 1 < def_.paramCount && def_.params[id - 1].id == id)
+        return static_cast<int>(id - 1);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         if (def_.params[i].id == id)
             return static_cast<int>(i);

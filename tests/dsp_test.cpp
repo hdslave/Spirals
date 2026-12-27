@@ -676,6 +676,30 @@ void ruleTests()
             check(x.l == y.l && x.r == y.r, f("setting %g: any blocks give the same sound", k));
             check(rms(x.l, 20000, 40000) > 0.01, f("setting %g: and it sounds", k));
         }
+    // Ten controls moving together, with independent reads, gliding
+    // smear taps and both chains of the shifter. Split every tick so
+    // that the reference never runs a whole-tick kernel.
+    if (mine())
+    {
+        Controls c = plain(0.01);
+        c.antiReflect = c.cross = c.stereo = true;
+        c.target = kToDelay;
+        c.amount = 1.0f;
+        Made a(c), b(c);
+        Play p;
+        p.playing = false;
+        p.edit = [](Engine& e, size_t at) {
+            const auto x = static_cast<float>(0.5 + 0.4 * std::sin(0.05 * static_cast<double>(at / 64)));
+            Controls& values = e.controls;
+            values.shift = values.sideband = 2.0f * x - 1.0f;
+            values.phase = x - 0.5f;
+            values.delay = values.smear = values.feedback = values.highPass = values.lowPass = values.mix = values.rate = x;
+        };
+        const Stereo in = noise(1.0, 0.3f), blocks = run(a, in, p);
+        p.block = 1;
+        const Stereo reference = run(b, in, p);
+        check(blocks.l == reference.l && blocks.r == reference.r, "ten moving controls agree frame by frame");
+    }
     // Delays of a few frames repeat what was only just written, and go through the engine another way. Frame by frame, in
     // odd pieces and in whole blocks it is still the same sound.
     for (int k = 0; k < 5 * 16; ++k)
@@ -1145,6 +1169,31 @@ void lawTests()
         match(static_cast<float>(0.5 + 0.4 * std::sin(0.05 * i)));
     check(rate, "audio rate matches the saved curve rounded to float");
     check(delay, "audio delay matches the saved curve rounded to float");
+    for (double sr : {8000.0, kRate, 48000.0, 192000.0})
+    {
+        Engine e;
+        if (! e.init(sr))
+            std::abort();
+        bool same = true;
+        const auto compare = [&](float feedback) {
+            e.controls.feedback = feedback;
+            const double repeats = feedback < 1e-6f ? 1.0 : 1.0 + std::log(1e-6) / std::log(static_cast<double>(feedback));
+            const double frames = (std::min(repeats, 100000.0) + 1.0) * (3.05 + 0.2) * sr;
+            const uint32_t expected = feedback > 0.9999f || frames >= 2.0e9 ? UINT32_MAX : static_cast<uint32_t>(frames);
+            same = same && e.tail() == expected;
+        };
+        for (int i = 0; i < 4096; ++i)
+            compare(i / 4096.0f);
+        for (int i = 0; i < 2100; ++i)
+            compare(static_cast<float>(0.5 + 0.4 * std::sin(0.05 * i)));
+        for (float edge : {1e-6f, 0.9999f})
+        {
+            compare(std::nextafter(edge, 0.0f));
+            compare(edge);
+            compare(std::nextafter(edge, 1.0f));
+        }
+        check(same, f("tail agrees to the frame with the original logarithm at %g Hz", sr));
+    }
     const double marks[] = {0.0, 3.1, 10.7, 30.0, 78.4, 200.0};
     for (int i = 0; i <= 5; ++i)
         check(std::fabs(shiftHertz(i / 5.0, false) - marks[i]) < 0.6, f("shift %g: %g Hz", i / 5.0, shiftHertz(i / 5.0, false)));

@@ -133,7 +133,6 @@ private:
     template <int Frames> static void quarter(Quarter& q, const float* a, const float* b, float* outA, float* outB, int count);
     template <bool Moving, bool Upper, int Frames> float shift(float* x, int count);
     template <bool Moving, int Frames> void finish(const float* inL, const float* inR, float* x, float* outL, float* outR, float loudest, int count);
-    static void ramp(float (&r)[8], bool moving, const Glide& a, const Glide& b, const Glide& c, const Glide& d);
     static void ramp(float (&r)[8], bool moving, const Glide& g);
     static float random(int32_t step);
     static Svf svf(float g);
@@ -149,13 +148,14 @@ private:
     int size_ = 0, write_ = 0;
     int filled_ = 0; // frames already initialized for this sound
     bool firstLine_ = true, firstSmear_ = true;
-    const float (*kernels_)[129][16] = nullptr;
+    const float (*kernels_)[129][32] = nullptr;
 
     // The smear: a ring like that for each stage and channel.
     float* smear_[kStages][2] = {};
     int smearMask_ = 0, smearSize_ = 0, smearWrite_ = 0, smearFilled_ = 0;
     float lengthEnd_[kStages][2] = {}, lengthAim_[kStages][2] = {};
     int32_t backAt_[kStages][2] = {}, backStep_[kStages][2] = {}; // how far back each reads, in frames times 65536
+    bool longTaps_ = false;
     float smearDelay_ = 0.0f; // what all stages delay together
     float smearSeen_ = -1.0f;
     bool smearing_ = false, smearSteady_ = false, smearShort_[kStages] = {}; // which stages go frame by frame
@@ -172,8 +172,11 @@ private:
     Controls seen_;     // in the last tick, and the tempo
     double perFrame_ = 0.0;
     bool levelsStand_ = false, shiftStands_ = false, filtersStand_ = false, smearStands_ = false, delayStands_ = false;
-    Glide feedback_, dry_, wet_, cross_, side_, clean_, straight_, smearMix_, smearGain_, open_[2];
-    Glide highCoef_[3], lowCoef_[2][3];
+    float levelEnd_[4]{}; // feedback, dry, wet, sideband
+    Glide cross_, clean_, straight_, smearMix_, smearGain_;
+    Svf highCoef_{}, lowCoef_[2]{};
+    float open_[2]{};
+    F4 filterEnd_[4]{};
     alignas(16) float filterRamp_[3][8] = {}, openRamp_[8] = {}, sideRamp_[8] = {}, cleanRamp_[8] = {}, crossRamp_[8] = {}, feedbackRamp_[8] = {};
     alignas(16) float dryRamp_[8] = {}, wetRamp_[8] = {}, smearGainRamp_[8] = {}, smearMixRamp_[8] = {}, straightRamp_[8] = {};
     float feedbackMost_ = 0.0f;
