@@ -320,6 +320,7 @@ void Engine::begin()
     std::memset(grown_, 0, sizeof grown_);
     std::memset(closed_, 0, sizeof closed_);
     std::memset(shut_, 0, sizeof shut_);
+    edgesMoving_ = false;
     ticks_ = 0;
     watching_ = false;
     limit_ = 1.0f;
@@ -431,8 +432,10 @@ bool Engine::tick(const Song& song)
     moveLfo(song, now);
     if (! levelsStand_)
         moveLevels(now);
-    if (! shiftStands_ || depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f)
+    if (! shiftStands_)
         moveShift(song, now);
+    if (edgesMoving_)
+        moveEdges();
     if (! filtersStand_ || depth_[kToLowPass] != 0.0f)
         moveFilters(now);
     if (! smearStands_)
@@ -501,6 +504,16 @@ void Engine::moveLfo(const Song& song, bool now)
 
     // lfoRaw_ is the shape. lfoSum_ is what DELAY follows: the shape added up, so that the speed of the reading place, and
     // with it the pitch, has the shape.
+    if (stands)
+        lfoRaw_ = lfoSum_ = 1.0f;
+    else
+        wave();
+    lfoSmooth_ = now ? lfoRaw_ : lfoSmooth_ + (lfoRaw_ - lfoSmooth_) * followFast_;
+}
+
+void Engine::wave()
+{
+    const Controls& c = controls;
     const int32_t turn = floorOf(lfoTurns_);
     const auto p = static_cast<float>(lfoTurns_ - turn);
     switch (c.shape)
@@ -526,9 +539,6 @@ void Engine::moveLfo(const Song& song, bool now)
             lfoSum_ = -cosineOf(p);
         break;
     }
-    if (stands)
-        lfoRaw_ = lfoSum_ = 1.0f;
-    lfoSmooth_ = now ? lfoRaw_ : lfoSmooth_ + (lfoRaw_ - lfoSmooth_) * followFast_;
 }
 
 void Engine::moveLevels(bool now)
@@ -584,7 +594,14 @@ void Engine::moveShift(const Song& song, bool now)
     follow(knob_, c.shift, now ? 1.0f : follow_);
     const float semitones = note_ + static_cast<float>(nearest(c.shift * kNoteReach));
     pitch_ = now ? semitones : pitch_ + (semitones - pitch_) * followFast_;
-    bool stands = c.range != kBeat && knob_ == c.shift && pitch_ == semitones && depth_[kToShift] == 0.0f && depth_[kToPhase] == 0.0f;
+    // At zero free rate the LFO adds a constant offset. Once depth and phase have settled, only the
+    // oscillators still need to run. A control change or a new note wakes the calculation again.
+    const bool modulated = depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f ||
+                           ((c.target == kToShift || c.target == kToPhase) && c.amount != 0.0f);
+    const bool fixed = ! c.lfoSync && rateHertz_ == 0.0f && c.shape != kRandom && lfoSmooth_ == 1.0f &&
+                       depth_[kToShift] == (c.target == kToShift ? c.amount : 0.0f) &&
+                       depth_[kToPhase] == (c.target == kToPhase ? c.amount : 0.0f);
+    bool stands = c.range != kBeat && knob_ == c.shift && pitch_ == semitones && (! modulated || fixed);
     const float phase = wrapped(c.phase - phaseKnob_);
     phaseKnob_ = now || absolute(phase) < 1e-5f ? c.phase : phaseKnob_ + phase * follow_;
     stands = stands && phaseKnob_ == c.phase;
@@ -647,7 +664,7 @@ void Engine::moveShift(const Song& song, bool now)
         bend_[i] = static_cast<uint32_t>((to16 >> 4) - (from16 >> 4));
         shift_[i] = to16;
         advance_[i] = static_cast<uint32_t>(from16) + static_cast<uint32_t>(static_cast<int32_t>(bend_[i]) >> 1) + static_cast<uint32_t>(pull) + static_cast<uint32_t>(turned);
-        stands = stands && phaseNow_[i] == before && turned == 0 && bend_[i] == 0;
+        stands = stands && phaseNow_[i] == before && turned == 0 && bend_[i] == 0 && (! modulated || from16 == to16);
         if (i == 0)
             view_.hertz.store(hertz, std::memory_order_relaxed);
     }
@@ -684,6 +701,32 @@ Engine::Svf Engine::svf(float g)
     return {(1.0f - d) * a, b, g * b};
 }
 
+void Engine::moveEdges()
+{
+    // Where watchEdges asks for it, the lows below 14 Hz at 44.1 kHz go, and the way past the low-pass is never all the way
+    // open. That takes 100 ticks, or it would click.
+    const float shut[2] = {closed_[0] ? 1.0f : 0.0f, closed_[1] ? 1.0f : 0.0f};
+    if (shut_[0] != shut[0])
+    {
+        shut_[0] = clampTo(shut[0], shut_[0] - 0.01f, shut_[0] + 0.01f);
+        highSeen_ = -1.0f;
+        filtersStand_ = false;
+    }
+    if (shut_[1] != shut[1])
+    {
+        shut_[1] = clampTo(shut[1], shut_[1] - 0.01f, shut_[1] + 0.01f);
+        // Advance the guard even where the path around the low-pass was already silent. In that
+        // case the coefficients and mix still stand until the knob or the LFO moves.
+        for (int i = 0; i < 2; ++i)
+            if (open_[i].end != 0.0f)
+            {
+                lowSeen_[i] = -1.0f;
+                filtersStand_ = false;
+            }
+    }
+    edgesMoving_ = shut_[0] != shut[0] || shut_[1] != shut[1];
+}
+
 void Engine::moveFilters(bool now)
 {
     const Controls& c = controls;
@@ -696,23 +739,6 @@ void Engine::moveFilters(bool now)
     };
     const auto turn = static_cast<float>(3.14159265358979 / rate_);
 
-    // Where watchEdges asks for it, the lows below 14 Hz at 44.1 kHz go, and the way past the low-pass is never all the way
-    // open. That takes 100 ticks, or it would click.
-    const float shut[2] = {closed_[0] ? 1.0f : 0.0f, closed_[1] ? 1.0f : 0.0f};
-    if (shut_[0] != shut[0])
-    {
-        shut_[0] = clampTo(shut[0], shut_[0] - 0.01f, shut_[0] + 0.01f);
-        highSeen_ = -1.0f;
-    }
-    if (shut_[1] != shut[1])
-    {
-        shut_[1] = clampTo(shut[1], shut_[1] - 0.01f, shut_[1] + 0.01f);
-        // The guard limits only the path around the low-pass. Where that path was already silent, the same octave
-        // still gives the same coefficients and mix. A knob or LFO change is checked below as usual.
-        for (int i = 0; i < 2; ++i)
-            if (open_[i].end != 0.0f)
-                lowSeen_[i] = -1.0f;
-    }
     follow(highKnob_, c.highPass, amount);
     if (now || highKnob_ != highSeen_)
     {
@@ -759,8 +785,7 @@ void Engine::moveFilters(bool now)
             stands = stands && x.stands();
         }
     filtersMove_ = moves;
-    filtersStand_ = stands && shut_[0] == shut[0] && shut_[1] == shut[1] && highKnob_ == c.highPass && lowKnob_ == c.lowPass &&
-                    depth_[kToLowPass] == 0.0f;
+    filtersStand_ = stands && highKnob_ == c.highPass && lowKnob_ == c.lowPass && depth_[kToLowPass] == 0.0f;
     for (int i = 0; i < 3; ++i)
         ramp(filterRamp_[i], moves, highCoef_[i], highCoef_[i], lowCoef_[0][i], lowCoef_[1][i]);
     ramp(openRamp_, moves, open_[0], open_[1], open_[0], open_[1]);
@@ -1065,16 +1090,20 @@ void Engine::watchEdges()
     const bool squeezes = depth_[kToDelay] != 0.0f, swings = squeezes || depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f;
     const float gain[2] = {squeezes ? 1.0f : lowEdge_, 1.0f}; // how much of the 3 dB gets through the high-pass, at 5 Hz or above
     float more[2] = {-1.0f, -1.0f}; // for each repeat
-    for (int i = 0; i < 2 && risky_ && ! passing_; ++i)
+    const bool shifting = risky_ && ! passing_;
+    if (shifting && swings)
+        for (int k = 0; k < 2; ++k)
+            more[k] = loop * (1.0f + side * side * gain[k]) - 1.0f;
+    for (int i = 0; i < 2 && shifting && ! swings; ++i)
     {
         const auto by = static_cast<float>(static_cast<int32_t>(advance_[i]));
         const float c = cosine_[2 * kTick - 2 + i], s = side_.end * sine_[2 * kTick - 2 + i], tilt = 2.0f * c * s;
         for (int k = 0; k < 2; ++k)
         {
             const float worst = 1.0f + side * side * gain[k];
-            if (by == 0.0f && ! swings) // PHASE stands: at one of the edges it takes away
+            if (by == 0.0f) // PHASE stands: at one of the edges it takes away
                 more[k] = higher(more[k], loop * (c * c + s * s + higher(k == 0 ? -tilt : tilt, 0.0f) * gain[k]) - 1.0f);
-            else if (absolute(by) < static_cast<float>(1 << 22) || swings) // each repeat may meet the worst angle
+            else if (absolute(by) < static_cast<float>(1 << 22)) // each repeat may meet the worst angle
                 more[k] = higher(more[k], loop * worst - 1.0f);
             else if ((k == 0) == (by * side_.end < 0.0f))
             {
@@ -1089,7 +1118,7 @@ void Engine::watchEdges()
     {
         grown_[k] = clampTo(grown_[k] + (more[k] > 0.001f ? more[k] : more[k] - 0.1f) * share_, 0.0f, kMost);
         const bool closed = grown_[k] > kMuch || (closed_[k] && grown_[k] > 0.0f);
-        filtersStand_ = filtersStand_ && closed == closed_[k];
+        edgesMoving_ = edgesMoving_ || closed != closed_[k];
         closed_[k] = closed;
     }
 }

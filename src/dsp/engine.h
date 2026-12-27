@@ -110,6 +110,7 @@ private:
     void begin();
     bool tick(const Song& song);
     void moveLfo(const Song& song, bool now);
+    void wave();
     void moveLevels(bool now);
     void moveShift(const Song& song, bool now);
     void moveFilters(bool now);
@@ -118,6 +119,7 @@ private:
     void clearAhead();
     void oscillate();
     void watchEdges();
+    void moveEdges();
     void watchDelay();
     void hearInput(const float* left, const float* right, int count);
     template <int Frames> float turned(float* x, int count);
@@ -177,7 +179,7 @@ private:
     bool passing_ = false, joining_ = false; // the shifter has nothing to do; it is about to, or has just finished
     int warm_ = 0; // ticks since the shifter was called for
     float grown_[2] = {}, share_ = 0.0f; // what can have grown near 0 Hz and near half the sample rate; repeats in 64 frames
-    bool risky_ = false, closed_[2] = {}; // FEEDBACK is high enough for that; the filters close there
+    bool risky_ = false, closed_[2] = {}, edgesMoving_ = false; // FEEDBACK is high enough for that; the filters close there
     float shut_[2] = {}, lowEdge_ = 0.0f; // how far they have closed; how much of the gain near 0 Hz gets through
     uint32_t ticks_ = 0;
     bool upper_ = false, lowOpen_ = false, crossing_ = false, looping_ = false;
