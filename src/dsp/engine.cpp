@@ -695,18 +695,26 @@ void Engine::moveFilters(bool now)
     // open. That takes 100 ticks, or it would click.
     const float shut[2] = {closed_[0] ? 1.0f : 0.0f, closed_[1] ? 1.0f : 0.0f};
     if (shut_[0] != shut[0])
+    {
+        shut_[0] = clampTo(shut[0], shut_[0] - 0.01f, shut_[0] + 0.01f);
         highSeen_ = -1.0f;
+    }
     if (shut_[1] != shut[1])
-        lowSeen_[0] = lowSeen_[1] = -1.0f;
-    for (int k = 0; k < 2; ++k)
-        shut_[k] = clampTo(shut[k], shut_[k] - 0.01f, shut_[k] + 0.01f);
-    const float least = shut_[0] * static_cast<float>(14.0 / 44100.0 * rate_), most = 1.0f - 0.4f * shut_[1];
+    {
+        shut_[1] = clampTo(shut[1], shut_[1] - 0.01f, shut_[1] + 0.01f);
+        // The guard limits only the path around the low-pass. Where that path was already silent, the same octave
+        // still gives the same coefficients and mix. A knob or LFO change is checked below as usual.
+        for (int i = 0; i < 2; ++i)
+            if (open_[i].end != 0.0f)
+                lowSeen_[i] = -1.0f;
+    }
     follow(highKnob_, c.highPass, amount);
     if (now || highKnob_ != highSeen_)
     {
         highSeen_ = highKnob_;
         const float octaves = highKnob_ * kHighPassOctaves;
         const float hertz = octaves < kHighPassFoot ? 5.0f * exp2Of(octaves * ((kHighPassFoot + 2.0f) / kHighPassFoot)) : 20.0f * exp2Of(octaves);
+        const float least = shut_[0] * static_cast<float>(14.0 / 44100.0 * rate_);
         set(highCoef_, svf(tangent(higher(hertz, least) * turn)));
     }
     else
@@ -734,6 +742,7 @@ void Engine::moveFilters(bool now)
         if (hertz > knee)
             place = std::min(knee + (top - knee) * (hertz - knee) / std::max(40000.0f - knee, 1.0f), top);
         set(lowCoef_[i], svf(tangent(place * turn) * hertz / place));
+        const float most = 1.0f - 0.4f * shut_[1];
         go(open_[i], clampTo((octave - (kLowPassOctaves - 0.5f)) * 2.0f, 0.0f, most));
     }
 
