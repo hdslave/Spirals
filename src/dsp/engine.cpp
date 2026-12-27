@@ -308,6 +308,12 @@ void Engine::begin()
     at_ = 0;
     quiet_ = 0;
     write_ = filled_ = 0;
+    // Even a full step x + (aim - x) can retain a rounding bit of the previous patch.
+    // Start the control ramps from the same values as a newly constructed engine.
+    knob_ = highKnob_ = 0.0f;
+    lowKnob_ = 1.0f;
+    std::memset(depth_, 0, sizeof depth_);
+    smearGain_.jump(0.0f);
     smearing_ = false;
     std::memset(&shifter_, 0, sizeof shifter_);
     std::memset(&cleaner_, 0, sizeof cleaner_);
@@ -617,6 +623,7 @@ void Engine::moveShift(const Song& song, bool now)
     phaseKnob_ = now || absolute(phase) < 1e-5f ? c.phase : phaseKnob_ + phase * follow_;
     stands = stands && phaseKnob_ == c.phase;
 
+    const uint32_t previous = advance_[0] | advance_[1];
     const float depth = depth_[kToShift];
     const auto toTurn = static_cast<float>(kTurn / rate_);
     for (int i = 0; i < 2; ++i)
@@ -675,7 +682,8 @@ void Engine::moveShift(const Song& song, bool now)
         bend_[i] = static_cast<uint32_t>((to16 >> 4) - (from16 >> 4));
         shift_[i] = to16;
         advance_[i] = static_cast<uint32_t>(from16) + static_cast<uint32_t>(static_cast<int32_t>(bend_[i]) >> 1) + static_cast<uint32_t>(pull) + static_cast<uint32_t>(turned);
-        stands = stands && phaseNow_[i] == before && turned == 0 && bend_[i] == 0 && (! modulated || from16 == to16);
+        // A sub-16 increment can still be in advance_ when the rounded bend has reached zero.
+        stands = stands && phaseNow_[i] == before && turned == 0 && from16 == to16;
         if (i == 0)
             view_.hertz.store(hertz, std::memory_order_relaxed);
     }
@@ -689,7 +697,9 @@ void Engine::moveShift(const Song& song, bool now)
     warm_ = idle ? 0 : now ? kWarm : std::min(warm_ + 1, kWarm);
     const float aim = idle || warm_ < kWarm ? 1.0f : 0.0f;
     float past = straight_.end;
-    follow(past, aim, now ? 1.0f : follow_);
+    // Ease out of a final sub-step. Its bend rounded to zero before the shifter could fade out.
+    const bool lastStep = stands && idle && previous > 0 && previous < kTick;
+    follow(past, aim, now ? 1.0f : lastStep ? 0.5f * follow_ : follow_);
     now ? straight_.jump(past) : straight_.to(past);
     const bool passed = passing_ && ! now;
     passing_ = warm_ == 0 && straight_.now == 1.0f && straight_.end == 1.0f;

@@ -967,6 +967,34 @@ void edgeTests()
                 bend = std::max(bend, std::fabs(out.l[i + 3] - 3.0f * out.l[i + 2] + 3.0f * out.l[i + 1] - out.l[i]));
             check(bend < 1e-3f, f("the filters close softly at %g Hz: the largest bend is %g", hertz, bend));
         }
+    // The last increment of a Fine shift can be too small for a bend but still turn the oscillator.
+    if (mine())
+    {
+        Controls c = plain(0.01);
+        c.shift = 0.01f;
+        Made e(c);
+        run(e, noise(0.1, 0.1f));
+        e.controls.shift = 0.0f;
+        run(e, noise(1.0, 0.1f));
+        check(e.view().turn.load() == 0, "returning a small positive shift to zero bypasses the shifter");
+        run(e, noise(0.01, 0.1f));
+        check(e.view().turn.load() == 0, "the oscillator stays at zero");
+    }
+    // A different patch was playing before the reset.
+    if (mine())
+    {
+        Controls c = plain(0.001);
+        c.range = kWide;
+        c.shift = -1.0f;
+        Made used(c);
+        run(used, noise(0.1, 0.1f));
+        used.reset();
+        c.shift = 0.2f;
+        used.controls = c;
+        Made fresh(c);
+        const Stereo in = noise(0.1, 0.1f);
+        check(run(used, in).l == run(fresh, in).l, "after reset, a new shift starts like a fresh instance");
+    }
     // PHASE goes back to nothing: then a drum keeps its edge again, as if it had never moved.
     if (mine())
     {
