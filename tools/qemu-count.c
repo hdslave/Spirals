@@ -13,6 +13,7 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_version = QEMU_PLUGIN_VERSION;
 
 #define SPAN (1u << 20) /* halfwords from the lowest address of the program: 2 MiB */
 static uint64_t count, start, sum, most, calls, begin_pc, end_pc, low;
+static uint64_t first, previous, pair;
 static uint64_t *at;
 static const char *file;
 
@@ -24,6 +25,9 @@ static void mark(unsigned int cpu, void *user)
         return;
     }
     const uint64_t cost = count - start;
+    if (!calls) first = cost;
+    if (calls && previous + cost > pair) pair = previous + cost;
+    previous = cost;
     sum += cost;
     if (cost > most) most = cost;
     ++calls;
@@ -51,7 +55,8 @@ static void report(qemu_plugin_id_t id, void *user)
     (void)id;
     (void)user;
     if (calls)
-        fprintf(stderr, "instructions average %.0f most %" PRIu64 " calls %" PRIu64 "\n", (double)sum / calls, most, calls);
+        fprintf(stderr, "instructions average %.0f most %" PRIu64 " calls %" PRIu64
+                        " pair %" PRIu64 " first %" PRIu64 "\n", (double)sum / calls, most, calls, pair, first);
     if (!at) return;
     FILE *f = fopen(file, "w");
     if (!f) return;

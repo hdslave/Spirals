@@ -3,7 +3,8 @@
 #
 # Counts the instructions a block of 64 frames takes on the SP-16's processor, scene by scene. Run it inside a container
 # with the SP-16 toolchain and QEMU 7.x, with the folder of qemu-plugin.h in QEMU_PLUGIN_INCLUDE:
-#   QEMU_PLUGIN_INCLUDE=dir tools/cost.sh [--profile] engine|plugin [SCENE ...]
+#   QEMU_PLUGIN_INCLUDE=dir tools/cost.sh [--profile] [--from-start] engine|plugin [SCENE ...]
+# --from-start includes the first 1,100 blocks of presets and storm in addition to the settled 1,000.
 # `engine` runs the sound engine alone (tests/engine_bench.cpp), `plugin` the whole plug-in with its presets and its panel
 # (tests/plugin_bench.cpp). OUT is where it builds (default build-cost). COUNT may name a tools/qemu-count.c that is built.
 set -eu
@@ -11,10 +12,13 @@ cd "$(dirname "$0")/.."
 out=${OUT:-build-cost}
 profile=
 [ "${1:-}" != --profile ] || { profile=1; shift; }
+start=
+[ "${1:-}" != --from-start ] || { start=-DSPIRALS_BENCH_FROM_START; shift; }
 what=${1:-engine}
 [ "$#" -eq 0 ] || shift
 case $what in
-    engine) sources="src/dsp/*.cpp tests/engine_bench.cpp" ;;
+    engine) [ -z "$start" ] || { echo "--from-start needs plugin" >&2; exit 2; }
+            sources="src/dsp/*.cpp tests/engine_bench.cpp" ;;
     plugin) sources="src/dsp/*.cpp src/*.cpp tests/plugin_bench.cpp" ;;
     *) echo "engine or plugin?" >&2; exit 2 ;;
 esac
@@ -29,7 +33,7 @@ objects=
 for f in $sources; do
     object=$out/$(basename "$f" .cpp).o
     objects="$objects $object"
-    $cxx $flags -fno-ipa-icf -c "$f" -o "$object" &
+    $cxx $flags $start -fno-ipa-icf -c "$f" -o "$object" &
     n=$((n + 1))
     [ $((n % 4)) -ne 0 ] || wait
 done

@@ -111,6 +111,7 @@ private:
     bool tick(const Song& song);
     void moveLfo(const Song& song, bool now);
     void wave();
+    void updateMix();
     void moveLevels(bool now);
     void moveShift(const Song& song, bool now);
     void moveFilters(bool now);
@@ -125,7 +126,7 @@ private:
     template <int Frames> float turned(float* x, int count);
     void run(const float* inL, const float* inR, float* outL, float* outR, int frames);
     template <int Frames> void pass(const float* inL, const float* inR, float* outL, float* outR, int count);
-    template <bool Moving, bool Passing> void few(const float* inL, const float* inR, float* outL, float* outR, int frames);
+    template <bool Moving, bool Passing, bool OneFrame = false> void few(const float* inL, const float* inR, float* outL, float* outR, int frames);
     template <int Frames> void read(float* out, int count) const;
     template <bool Moving, int Frames> void smear(const float* in, float* out, int count);
     template <bool Moving, int Frames> void filter(const float* in, float* out, int count);
@@ -146,7 +147,8 @@ private:
     size_t total_ = 0;
     float* line_ = nullptr;
     int size_ = 0, write_ = 0;
-    int filled_ = 0; // the frames written since the last reset: older ones count as silence
+    int filled_ = 0; // frames already initialized for this sound
+    bool firstLine_ = true, firstSmear_ = true;
     const float (*kernels_)[129][16] = nullptr;
 
     // The smear: a ring like that for each stage and channel.

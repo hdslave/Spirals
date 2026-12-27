@@ -2,6 +2,7 @@
 //
 // The sound engine by itself, and the shapes that the panel is drawn with.
 #include "canvas.h"
+#include "dsp/audio_curves.h"
 #include "dsp/engine.h"
 #include "measure.h"
 
@@ -770,6 +771,79 @@ void ruleTests()
         const Stereo in = noise(0.5, 0.9f), out = run(e, in);
         check(in.l == out.l && in.r == out.r, "MIX 0 is the input");
     }
+    // Quiet input still passes through MIX, even when the first sound arrives
+    // part way through a vector. Compare the in-place block with single frames.
+    if (mine())
+    {
+        Controls c = plain(0.00002);
+        c.mix = 0.45f;
+        c.feedback = 0.55f;
+        c.shift = 0.4f;
+        c.range = kBeat;
+        c.smear = 0.03f;
+        Made whole(c), split(c);
+        Play one;
+        one.block = 1;
+        one.playing = false;
+        for (int at = 0; at <= 64; ++at)
+        {
+            whole.reset();
+            split.reset();
+            Stereo in(64);
+            for (int i = 0; i < 64; ++i)
+            {
+                in.l[i] = (i & 1) ? 1e-6f : -5e-7f;
+                in.r[i] = (i & 2) ? -1e-6f : 5e-7f;
+            }
+            if (at < 64)
+                (at & 1 ? in.l : in.r)[at] = 0.25f;
+            const Stereo expected = run(split, in, one);
+            whole.process(in.l.data(), in.r.data(), in.l.data(), in.r.data(), 64, {});
+            check(in.l == expected.l && in.r == expected.r && whole.resting() == (at == 64), f("wake in place at frame %g", at));
+        }
+    }
+    // Opposite depths exchange left and right. When both depths reach
+    // zero, the two oscillators must keep their different phase histories.
+    if (mine())
+    {
+        Controls c = plain(0.002);
+        c.stereo = true;
+        c.shift = 0.25f;
+        c.amount = 0.07f;
+        Made a(c), b(c);
+        b.controls.amount = -c.amount;
+        Play p;
+        p.edit = [](Engine& e, size_t at) {
+            if (at >= 4096)
+                e.controls.amount = 0.0f;
+        };
+        const Stereo in = sine(440.0, 0.5);
+        const Stereo x = run(a, in, p), y = run(b, in, p);
+        check(x.l != x.r && x.l == y.r && x.r == y.l, "stereo phase history survives a return to zero depth");
+    }
+    // Integer smear taps wrap while the shortest delay is feeding back. Compare
+    // the steady path with partial ticks and the transition to moving taps.
+    if (mine())
+    {
+        Controls c = plain(0.00002);
+        c.range = kBeat;
+        c.shift = 0.4f;
+        c.feedback = 0.55f;
+        c.smear = 0.03f;
+        Made a(c), b(c);
+        Play odd;
+        odd.block = 7;
+        odd.playing = false;
+        Play whole;
+        whole.playing = false;
+        const Stereo in = noise(0.2, 0.5f);
+        for (float amount : {0.03f, 0.75f, 0.03f})
+        {
+            a.controls.smear = b.controls.smear = amount;
+            const Stereo x = run(a, in, whole), y = run(b, in, odd);
+            check(x.l == y.l && x.r == y.r, f("short feedback with smear %g matches in odd blocks", amount));
+        }
+    }
     // It goes to rest when all has faded, starts again like new, and never carries anything over.
     if (mine())
         for (int k = 0; k < 8; ++k)
@@ -1058,6 +1132,19 @@ void lawTests()
 {
     if (! mine())
         return;
+    bool rate = true, delay = true;
+    const auto match = [&](float x) {
+        rate = rate && audioRate(x) == static_cast<float>(rateHertz(x));
+        delay = delay && audioDelay(x) == static_cast<float>(delaySeconds(x));
+    };
+    for (int i = 0; i <= 4096; ++i)
+        match(i / 4096.0f);
+    for (int i = 1; i <= 100; ++i)
+        match(std::ldexp(1.0f, -i));
+    for (int i = 0; i < 2100; ++i)
+        match(static_cast<float>(0.5 + 0.4 * std::sin(0.05 * i)));
+    check(rate, "audio rate matches the saved curve rounded to float");
+    check(delay, "audio delay matches the saved curve rounded to float");
     const double marks[] = {0.0, 3.1, 10.7, 30.0, 78.4, 200.0};
     for (int i = 0; i <= 5; ++i)
         check(std::fabs(shiftHertz(i / 5.0, false) - marks[i]) < 0.6, f("shift %g: %g Hz", i / 5.0, shiftHertz(i / 5.0, false)));

@@ -21,6 +21,12 @@ namespace
 {
 using namespace spirals;
 
+#ifdef SPIRALS_BENCH_FROM_START
+constexpr int kSkip = 0;
+#else
+constexpr int kSkip = 1100;
+#endif
+
 const char* const kPresetScenes[] = {
     "plain-echo", "side-to-side", "soft-tape", "smoke-rings", "slow-climb", "sinking-ship", "ladder", "forever-up", "forever-down", "two-ways",
     "slow-ensemble", "barber-up", "barber-down", "turning-phase", "steel-plate", "rising-room", "cellar", "tuned-cloud", "bell-metal", "ring",
@@ -135,7 +141,7 @@ int main(int argc, char** argv)
     if (preset)
     {
         for (int i = 0; i < 2100; ++i)
-            block(i >= 1100);
+            block(i >= kSkip);
     }
     else if (scene == "wake")
     {
@@ -171,7 +177,7 @@ int main(int argc, char** argv)
             const double at = 0.5 + 0.4 * std::sin(0.05 * i);
             for (const Param p : {pShift, pDelay, pSmear, pPhase, pSideband, pFeedback, pHighPass, pLowPass, pMix, pRate})
                 set(p, at);
-            block(i >= 1100);
+            block(i >= kSkip);
         }
     }
     else if (scene != "load")

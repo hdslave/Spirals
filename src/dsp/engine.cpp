@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-hdslave-Plug-in-1.0
 #include "engine.h"
+#include "audio_curves.h"
 
 #include <algorithm>
 #include <cmath>
@@ -286,6 +287,8 @@ bool Engine::init(double sampleRate)
     const double edge = 1.3 * std::pow(sampleRate / 44100.0, 1.5); // a little above what it is from 8 to 192 kHz
     lowEdge_ = static_cast<float>(edge / (1.0 + edge));
     kernels_ = kernels().rows;
+    // Both rings are zero-initialized. Only reused rings need old frames cleared.
+    firstLine_ = firstSmear_ = true;
     reset();
     return true;
 }
@@ -307,7 +310,9 @@ void Engine::begin()
     fresh_ = true;
     at_ = 0;
     quiet_ = 0;
-    write_ = filled_ = 0;
+    write_ = 0;
+    filled_ = firstLine_ ? size_ : 0;
+    firstLine_ = false;
     // Even a full step x + (aim - x) can retain a rounding bit of the previous patch.
     // Start the control ramps from the same values as a newly constructed engine.
     knob_ = highKnob_ = 0.0f;
@@ -496,7 +501,7 @@ void Engine::moveLfo(const Song& song, bool now)
         if (c.rate != rateSeen_)
         {
             rateSeen_ = c.rate;
-            rateHertz_ = static_cast<float>(rateHertz(c.rate));
+            rateHertz_ = audioRate(c.rate);
         }
         stands = rateHertz_ <= 0.0f && c.shape != kRandom;
         lfoTurns_ += kTick * static_cast<double>(rateHertz_) / rate_;
@@ -558,15 +563,21 @@ void Engine::wave()
     }
 }
 
+void Engine::updateMix()
+{
+    const float mix = controls.mix;
+    if (mix != mixSeen_)
+    {
+        mixSeen_ = mix;
+        dryAim_ = mix <= 0.0f ? 1.0f : mix >= 1.0f ? 0.0f : cosineOf(0.25f * mix);
+        wetAim_ = mix <= 0.0f ? 0.0f : mix >= 1.0f ? 1.0f : sineOfTurns(0.25f * mix);
+    }
+}
+
 void Engine::moveLevels(bool now)
 {
     const Controls& c = controls;
-    if (c.mix != mixSeen_)
-    {
-        mixSeen_ = c.mix;
-        dryAim_ = c.mix <= 0.0f ? 1.0f : c.mix >= 1.0f ? 0.0f : cosineOf(0.25f * c.mix);
-        wetAim_ = c.mix <= 0.0f ? 0.0f : c.mix >= 1.0f ? 1.0f : sineOfTurns(0.25f * c.mix);
-    }
+    updateMix();
     const auto move = [&](Glide& g, float aim) {
         if (now)
             return g.jump(aim);
@@ -626,7 +637,11 @@ void Engine::moveShift(const Song& song, bool now)
     const uint32_t previous = advance_[0] | advance_[1];
     const float depth = depth_[kToShift];
     const auto toTurn = static_cast<float>(kTurn / rate_);
-    for (int i = 0; i < 2; ++i)
+    // The beat correction depends on the accumulated turn as well as the
+    // controls. After stereo modulation stops, the phases can still differ.
+    const bool together = (! c.stereo || ! modulated) && turn_[0] == turn_[1] && phaseNow_[0] == phaseNow_[1] &&
+                          phaseTurn_[0] == phaseTurn_[1] && shift_[0] == shift_[1];
+    for (int i = 0; i < (together ? 1 : 2); ++i)
     {
         const float sign = i == 1 && c.stereo ? -1.0f : 1.0f;
         const float moved = depth * lfoSmooth_ * sign;
@@ -686,6 +701,16 @@ void Engine::moveShift(const Song& song, bool now)
         stands = stands && phaseNow_[i] == before && turned == 0 && from16 == to16;
         if (i == 0)
             view_.hertz.store(hertz, std::memory_order_relaxed);
+    }
+
+    if (together)
+    {
+        turn_[1] = turn_[0];
+        phaseNow_[1] = phaseNow_[0];
+        phaseTurn_[1] = phaseTurn_[0];
+        shift_[1] = shift_[0];
+        advance_[1] = advance_[0];
+        bend_[1] = bend_[0];
     }
 
     // Nothing to shift and nothing to turn: then the sound goes past the shifter. Its phase network holds the lows back, a
@@ -836,7 +861,9 @@ void Engine::moveSmear(bool now)
     bool arrived = true;
     if (starts)
     {
-        smearWrite_ = smearFilled_ = 0;
+        smearWrite_ = 0;
+        smearFilled_ = firstSmear_ ? smearSize_ : 0;
+        firstSmear_ = false;
         std::memcpy(lengthEnd_, lengthAim_, sizeof lengthEnd_);
         smearMix_.jump(0.0f);
     }
@@ -904,7 +931,7 @@ void Engine::moveDelay(const Song& song, bool now)
         if (c.delay != delaySeen_)
         {
             delaySeen_ = c.delay;
-            delaySeconds_ = static_cast<float>(delaySeconds(c.delay));
+            delaySeconds_ = audioDelay(c.delay);
         }
         aim = static_cast<double>(delaySeconds_) * rate_;
     }
@@ -1266,6 +1293,18 @@ template <int Frames> void Engine::read(float* out, int count) const
         storeFirst(out + 2 * n + 1, r.one<1>());
 }
 
+namespace
+{
+SPIRALS_INLINE F2 smearSample(F2 x, F2 gain, F2 late, float* left, float* right, int again)
+{
+    const F2 into = plus(x, gain, late);
+    unpair(into, left, right);
+    if (again)
+        unpair(into, left + again, right + again);
+    return less(late, gain, into);
+}
+} // namespace
+
 // One of the smear's all-pass filters, for both channels at once and frame by frame: frame n from here, one after the other.
 struct Engine::Stage
 {
@@ -1292,15 +1331,8 @@ struct Engine::Stage
     }
     SPIRALS_INLINE F2 next(F2 x, F2 g, int n)
     {
-        return steady ? finish(x, g, pair(late[0] + n, late[1] + n), n) : finish(x, g, between(), n);
-    }
-    SPIRALS_INLINE F2 finish(F2 x, F2 g, F2 y, int n)
-    {
-        const F2 into = plus(x, g, y);
-        unpair(into, now[0] + n, now[1] + n);
-        if (again)
-            unpair(into, now[0] + n + again, now[1] + n + again);
-        return less(y, g, into);
+        const F2 delayed = steady ? pair(late[0] + n, late[1] + n) : between();
+        return smearSample(x, g, delayed, now[0] + n, now[1] + n, again);
     }
     F2 between()
     {
@@ -1342,8 +1374,8 @@ template <bool Moving, int Frames> void Engine::smear(const float* in, float* ou
     const Way<Moving> gain(smearGainRamp_), mix(smearMixRamp_);
     const F4 four = all(4.0f), start = timesOf<Moving>(at_, kFourTimes);
     const int write = smearWrite_, again = write < kGuard ? smearSize_ : 0; // the guard behind the end, right away
-    // As it is nearly always: nothing moves, and the guard is out of the way.
-    const bool plain = smearSteady_ && again == 0;
+    // Integer taps use the same four-frame loop when the guard wraps.
+    const bool plain = smearSteady_;
     for (int k = 0; k < kStages && plain; ++k)
     {
         // The two channels side by side: while one waits for its result, the other goes on.
@@ -1356,6 +1388,11 @@ template <bool Moving, int Frames> void Engine::smear(const float* in, float* ou
             lateL += 4, lateR += 4;
             store4(nowL, intoL);
             store4(nowR, intoR);
+            if (again)
+            {
+                store4(nowL + again, intoL);
+                store4(nowR + again, intoR);
+            }
             nowL += 4, nowR += 4;
             const F4 outL = less(a, g, intoL), outR = less(b, g, intoR);
             store4(x, outL);
@@ -1776,43 +1813,69 @@ struct Chains
 
 // The whole way for each frame before the next one starts: for a delay of a few frames, which repeats what was written just
 // before, and for what is left of a pass. It gives the same as pass().
-template <bool Moving, bool Passing> void Engine::few(const float* inL, const float* inR, float* outL, float* outR, int frames)
+template <bool Moving, bool Passing, bool OneFrame> void Engine::few(const float* inL, const float* inR, float* outL, float* outR, int frames)
 {
     const Way<Moving> gain(smearGainRamp_), smearMix(smearMixRamp_), keep(filterRamp_[0]), in(filterRamp_[1]), through(filterRamp_[2]), open(openRamp_),
         side(sideRamp_), clean(cleanRamp_), cross(crossRamp_), feedback(feedbackRamp_), dryGain(dryRamp_), wetGain(wetRamp_), straight(straightRamp_);
     const F2 half = both(0.5f), soft = both(0.70710678f), step = both(directStep_);
     Place left, right;
-    if (! still_)
+    if (! OneFrame && ! still_)
     {
         left = {*this, 0};
         right = {*this, 1};
     }
+    // A fixed smear can still have stages shorter than four frames. Read their
+    // integer taps directly without setting up fractional positions or glides.
+    struct Taps
+    {
+        float *l, *r;
+        const float *lateL, *lateR;
+    };
+    Taps taps[kStages];
     Stage stages[kStages];
-    for (int k = 0; k < kStages && smearing_; ++k)
-        stages[k] = {*this, k};
+    const int again = smearWrite_ < kGuard ? smearSize_ : 0;
+    for (int k = 0; k < kStages && (OneFrame || smearing_); ++k)
+    {
+        if constexpr (OneFrame)
+        {
+            float *const l = smear_[k][0], *const r = smear_[k][1];
+            taps[k] = {l + smearWrite_, r + smearWrite_, l + ((smearWrite_ - (backAt_[k][0] >> 16)) & smearMask_),
+                       r + ((smearWrite_ - (backAt_[k][1] >> 16)) & smearMask_)};
+        }
+        else
+            stages[k] = {*this, k};
+    }
     Chains shifter, cleaner;
     if (! Passing)
         shifter.take(shifter_);
-    if (! Passing && cleaning_)
+    if (! OneFrame && ! Passing && cleaning_)
         cleaner.take(cleaner_);
     F2 h1 = load2(high_[0]), h2 = load2(high_[1]), l1 = load2(low_[0]), l2 = load2(low_[1]), direct = load2(direct_);
     F2 last = load2(back_), lostLast = first(lost(join(last, last))), loud = both(loudest_), peak = both(wetPeak_);
     F2 t = both(static_cast<float>(at_));
+    // At one frame, the delay reads exactly what the previous iteration wrote.
+    F2 previous = both(0.0f);
+    if (OneFrame)
+        previous = load2(line_ + 2 * (write_ ? write_ - 1 : size_ - 1));
     for (int n = 0; n < frames; ++n)
     {
         const F2 dry = pair(inL + n, inR + n);
         float* const line = line_ + 2 * (write_ + n);
         const auto write = [&](F2 into) {
+            if (OneFrame)
+                previous = into;
             store2(line, into);
             if (write_ < kGuard)
                 store2(line + 2 * size_, into);
             loud = higher(loud, size(into));
         };
-        if (! looping_)
+        if (! OneFrame && ! looping_)
             write(dry);
 
         F2 x;
-        if (still_)
+        if (OneFrame)
+            x = previous;
+        else if (still_)
         {
             const int from = write_ + n - base_[0];
             x = load2(line_ + 2 * (from < 0 ? from + size_ : from));
@@ -1820,13 +1883,22 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
         else
             x = same_ ? left.both() : sides(left.one<0>(), right.one<1>());
 
-        if (smearing_)
+        if (OneFrame || smearing_)
         {
             const F2 g = gain.at(t);
             F2 y = x;
             SPIRALS_UNROLL
             for (int k = 0; k < kStages; ++k)
-                y = stages[k].next(y, g, n);
+            {
+                if constexpr (OneFrame)
+                {
+                    const Taps& tap = taps[k];
+                    const F2 late = pair(tap.lateL + n, tap.lateR + n);
+                    y = smearSample(y, g, late, tap.l + n, tap.r + n, again);
+                }
+                else
+                    y = stages[k].next(y, g, n);
+            }
             x = plus(x, y - x, smearMix.at(t));
         }
 
@@ -1836,7 +1908,7 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
             h1 = n1;
             h2 = n2;
         }
-        if (! lowOpen_)
+        if (! OneFrame && ! lowOpen_)
         {
             const F2 a = second(in.at(join(t, t))), v = x - l2, n1 = plus(second(keep.at(join(t, t))) * l1, a, v), n2 = plus(plus(l2, a, l1), second(through.at(join(t, t))), v);
             const F2 z = (l2 + n2) * half;
@@ -1851,7 +1923,7 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
             const F2 past = x, s = load2(sine_ + 2 * (at_ + n)), c = load2(cosine_ + 2 * (at_ + n)), sided = side.at(t) * s;
             shifter.next(x, x, a, b);
             x = less(a * c, b, sided);
-            if (cleaning_)
+            if (! OneFrame && cleaning_)
             {
                 const F2 other = plus(b * c, a, sided);
                 cleaner.next(x, other, a, b);
@@ -1861,10 +1933,10 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
                 x = plus(x, past - x, straight.at(t));
         }
 
-        if (crossing_)
+        if (! OneFrame && crossing_)
             x = plus(x, swapped(x) - x, cross.at(t));
         loud = higher(loud, size(x));
-        if (looping_)
+        if (OneFrame || looping_)
         {
             const F2 back = x * feedback.at(t);
             const F4 gone = lost(join(back, (last + back) * half));
@@ -1880,7 +1952,7 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
         unpair(plus(dry * dryGain.at(t), heard, wetGain.at(t)), outL + n, outR + n);
         onward<Moving>(t, both(1.0f));
     }
-    if (smearing_)
+    if (OneFrame || smearing_)
         smearWrite_ = (smearWrite_ + frames) & smearMask_;
     store2(high_[0], h1);
     store2(high_[1], h2);
@@ -1888,9 +1960,9 @@ template <bool Moving, bool Passing> void Engine::few(const float* inL, const fl
     store2(low_[1], l2);
     if (! Passing)
         shifter.keep(shifter_);
-    if (! Passing && cleaning_)
+    if (! OneFrame && ! Passing && cleaning_)
         cleaner.keep(cleaner_);
-    if (looping_)
+    if (OneFrame || looping_)
         store4(back_, join(last, last));
     store2(direct_, direct);
     loudest_ = highest(join(loud, loud));
@@ -1915,6 +1987,11 @@ void Engine::run(const float* inL, const float* inR, float* outL, float* outR, i
     if (n == frames)
         return;
     const bool moving = filtersMove_ || turnMoves_ || levelsMove_ || smearMoves_ || joining_;
+    // A one-frame feedback loop with settled integer smear taps, high-pass
+    // and shift only. Crossfade, low-pass or control ramps use the general path.
+    if (! moving && ! passing_ && ! cleaning_ && lowOpen_ && ! crossing_ && looping_ &&
+        still_ && base_[0] == 1 && smearing_ && smearStands_)
+        return few<false, false, true>(inL + n, inR + n, outL + n, outR + n, frames - n);
     const auto way = moving ? (passing_ ? &Engine::few<true, true> : &Engine::few<true, false>) : (passing_ ? &Engine::few<false, true> : &Engine::few<false, false>);
     (this->*way)(inL + n, inR + n, outL + n, outR + n, frames - n);
 }
@@ -1933,8 +2010,28 @@ void Engine::process(const float* inL, const float* inR, float* outL, float* out
         if (resting_)
         {
             // Sleep until there is something to repeat.
-            const float dry = controls.mix <= 0.0f ? 1.0f : controls.mix >= 1.0f ? 0.0f : cosineOf(0.25f * controls.mix);
+            updateMix();
+            const float dry = dryAim_;
             const F4 dry4 = all(dry);
+            // Check a whole tick before reducing to a scalar. If anything wakes the
+            // effect, the smaller loops below still find the very first audible frame.
+            for (; n + kTick <= frames; n += kTick)
+            {
+                F4 l[kTick / 4], r[kTick / 4], peak = all(0.0f);
+                for (int i = 0; i < kTick / 4; ++i)
+                {
+                    l[i] = load4(inL + n + 4 * i);
+                    r[i] = load4(inR + n + 4 * i);
+                    peak = higher(peak, higher(size(l[i]), size(r[i])));
+                }
+                if (! (highest(peak) <= kQuiet))
+                    break;
+                for (int i = 0; i < kTick / 4; ++i)
+                {
+                    store4(outL + n + 4 * i, l[i] * dry4);
+                    store4(outR + n + 4 * i, r[i] * dry4);
+                }
+            }
             for (; n + 4 <= frames; n += 4)
             {
                 const F4 l = load4(inL + n), r = load4(inR + n);
