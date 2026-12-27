@@ -44,8 +44,8 @@ Good to know
   Times under 20 ms with a shift under 1 Hz make a phaser that never
   stops rising or falling.
   For sustained repeats, start with Plain Echo at 100 % FEEDBACK.
-  A fast, deep LFO on DELAY can keep the repeats growing even below
-  100 % FEEDBACK. Turn down FEEDBACK or LFO AMOUNT to fade them out.
+  If a fast LFO sweep on DELAY makes the repeats build up, Spirals
+  eases back the feedback inside the loop. The knob stays put.
 
 Status
   Tested on a desktop computer and on an emulated SP-16 processor. Not

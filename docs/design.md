@@ -30,9 +30,12 @@ the two products holds only the frequencies moved up, the sum only those moved d
 - **Feedback protection.** The engine estimates growth at each edge independently. At about 17 dB of accumulated gain
   it fades in a filter over about 36 ms at 44.1 kHz. At the lower edge it raises the high-pass to at least 14 Hz.
   At the upper edge it keeps the low-pass partly in the signal path even when the control reads Open.
-- **What can still grow.** Deep, fast DELAY modulation can compress the repeats in time. With the LFO at 8 Hz or
-  faster and FEEDBACK above about 80 %, some settings sustain themselves. The feedback saturates above full scale.
-  Turn down FEEDBACK or LFO AMOUNT to let the sound die away.
+- **Moving delay.** A fast LFO can stretch the same part of each repeat, even with the shifter bypassed. When the
+  LFO moves DELAY and FEEDBACK is above 50 %, the engine measures the input and loop peaks every 16 frames.
+  It allows 12 dB above the input for overlapping echoes. That allowance falls by half the requested loss per
+  repeat, so a normal tail fits inside it. At 100 % the allowance holds steady. If the loop exceeds it, the
+  ratio of the allowance to the loop peak scales the feedback through the usual glide. Both channels share
+  that correction. The first echo, the dry signal and the stored control value keep their original levels.
 - **BEAT** locks the oscillator's angle to the place in the song, not only its speed. A swell lands on the same beat every
   time.
 - **NOTE** shifts by the frequency of a note: the last one played plus the semitones of SHIFT.

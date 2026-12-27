@@ -49,8 +49,9 @@ chord. Here small shifts move and beat, and large ones make bells and metal.
 | LFO Stereo | Turns the wave the other way on the right channel |
 | LFO Target | Shift, Phase, Low-Pass or Delay |
 
-**High feedback.** If a fast, deep LFO sweeps Delay, the repeats can keep building even with Feedback below 100 %.
-Reduce Feedback or LFO Amount to let them fade. See [how the feedback loop works](docs/design.md#the-frequency-shifter).
+**High feedback.** A fast LFO sweep on Delay can make each repeat louder. If the repeats build up, Spirals eases
+back the feedback inside the loop. The knob and saved value stay where you set them.
+[How feedback protection works](docs/design.md#the-frequency-shifter)
 
 ## The panel
 
@@ -103,7 +104,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 ## What was tested
 
-Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 823 sound engine checks and exercise
+Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 832 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
 The same 122 audio fingerprints must match on all three builds.
 
@@ -115,17 +116,24 @@ used for screen redraws.
 ### Emulator measurements
 
 `tools/cost.sh plugin` counts guest instructions per 64-frame block at 44.1 kHz. Each row covers 1,000 blocks.
-Plain Echo and Turning Phase had the lowest and highest preset averages.
+The preset runs start counting after 1,100 blocks. Plain Echo and Turning Phase had the lowest and highest
+preset averages.
 
 | Scene | Average | Largest block |
 | --- | ---: | ---: |
-| Asleep | 764 | 764 |
-| Plain Echo | 5,163 | 5,163 |
-| Steel Plate | 14,811 | 17,078 |
-| Turning Phase | 29,681 | 30,247 |
-| Ten controls moving with Delay modulation | 61,204 | 61,770 |
+| Asleep | 760 | 760 |
+| Plain Echo | 4,882 | 4,882 |
+| Steel Plate | 11,948 | 12,550 |
+| Turning Phase | 29,468 | 30,034 |
+| Ten controls moving with Delay modulation | 61,263 | 62,094 |
 
-The new feedback protection adds work on some settings. Steel Plate previously peaked at 15,039 instructions.
+Steel Plate uses a fixed stereo shift. Reusing the settled modulation and filter settings brought its largest
+block down from 17,078 to 12,550 instructions. Its largest pair of consecutive blocks fell from 33,757 to
+24,701. Measured separately, its first block fell from 42,716 to 40,596. The preset audio stayed bit-identical.
+
+The moving-delay protection costs extra work. Compared with the previous build, the largest block rose from
+15,222 to 15,533 instructions for Soft Tape and from 12,043 to 12,298 for Pulled Tape.
+
 For first activation, reusing sine values while building the delay table reduced the count in
 `tools/cost.sh plugin load` from 1.024 billion to 53.4 million. Load time and audio performance on a physical
 SP-16 remain unmeasured.
