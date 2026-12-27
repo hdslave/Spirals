@@ -198,15 +198,17 @@ private:
     uint32_t advance_[2] = {}, bend_[2] = {}; // the turn in each frame, and how much more it is in the next
     int32_t shift_[2] = {};                    // what of it is the shift, at the end of the tick
     alignas(16) float sine_[2 * kTick] = {}, cosine_[2 * kTick] = {}; // left and right, for the whole tick
-    float step_[2] = {}; // four steps of stepOf_ each
-    uint32_t stepOf_ = 0;
-    bool stepKnown_ = false;
+    // A stereo shift can use opposite increments. Keep each channel's four-frame rotation.
+    float step_[2][2] = {};
+    uint32_t stepOf_[2] = {};
+    bool stepKnown_[2] = {};
     double tempoSeen_ = 0.0;
 
     double time_ = 0.0, timeAim_ = 0.0;
     double place_[2][3] = {}; // the last three delay times in frames: the reading place moves on a curve between them
     int base_[2] = {};
     int32_t place24_[2] = {}, step24_[2] = {}, more24_[2] = {}; // from there, in frames times 2^24
+    int clearFrom_ = 0, clearUntil_ = 0; // range of reads including the interpolation taps
     int ahead_ = 1; // how many frames can be read before they are written
     int speed_[2] = {}; // which kernel: how fast the place moves
     bool same_ = true, still_ = false; // both channels read at one place; at a whole frame that does not move

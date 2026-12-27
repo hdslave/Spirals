@@ -995,6 +995,28 @@ void edgeTests()
         const Stereo in = noise(0.1, 0.1f);
         check(run(used, in).l == run(fresh, in).l, "after reset, a new shift starts like a fresh instance");
     }
+    // A reset leaves the delay and smear rings full. Only their first reads clear old sound.
+    if (mine())
+    {
+        Controls c = plain(0.8);
+        c.smear = 1.0f;
+        Made used(c), fresh(c);
+        run(used, noise(3.2, 0.2f));
+        used.reset();
+        Play p;
+        p.block = 37;
+        p.edit = [](Engine& e, size_t at) {
+            e.controls.delay = at < 10000 ? 1.0f : 0.5f;
+            e.controls.target = kToDelay;
+            e.controls.rate = 0.7f;
+            e.controls.amount = at < 6000 ? 0.0f : 0.8f;
+            e.controls.stereo = true;
+            e.controls.smear = at < 20000 || at > 40000 ? 1.0f : 0.0f;
+        };
+        const Stereo in = noise(1.2, 0.1f);
+        const Stereo a = run(used, in, p), b = run(fresh, in, p);
+        check(a.l == b.l && a.r == b.r, "shared and split delay taps read silence before the first frame after reset");
+    }
     // PHASE goes back to nothing: then a drum keeps its edge again, as if it had never moved.
     if (mine())
     {

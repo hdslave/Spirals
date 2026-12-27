@@ -322,7 +322,7 @@ void Engine::begin()
     std::memset(direct_, 0, sizeof direct_);
     std::memset(back_, 0, sizeof back_);
     cleaning_ = false;
-    stepKnown_ = false;
+    stepKnown_[0] = stepKnown_[1] = false;
     std::memset(grown_, 0, sizeof grown_);
     std::memset(closed_, 0, sizeof closed_);
     std::memset(shut_, 0, sizeof shut_);
@@ -450,7 +450,7 @@ bool Engine::tick(const Song& song)
         moveSmear(now);
     if (! delayStands_ || depth_[kToDelay] != 0.0f)
         moveDelay(song, now);
-    if (filled_ < size_ || (smearing_ && smearFilled_ < smearSize_))
+    if (filled_ < clearUntil_ || (smearing_ && smearFilled_ < smearSize_))
         clearAhead();
     fresh_ = false;
     if (! passing_)
@@ -952,6 +952,10 @@ void Engine::moveDelay(const Song& song, bool now)
     // How many frames can be read before the first of them is written.
     const double near = std::min({place_[0][0], place_[0][1], place_[0][2], place_[1][0], place_[1][1], place_[1][2]});
     const double far = std::max({place_[0][0], place_[0][1], place_[0][2], place_[1][0], place_[1][1], place_[1][2]});
+    // Past this point even the oldest tap reads audio written since begin(). A longer delay
+    // can expose old frames again, so update the bound whenever either reading place moves.
+    clearFrom_ = static_cast<int>(near) - 8 - kTick;
+    clearUntil_ = static_cast<int>(far) + 16;
     const int back = static_cast<int>(near);
     ahead_ = std::min(std::max(still_ ? back : back >= 8 ? back - 7 : far >= 8.0 ? 1 : back - 1, 1), kTick);
     view_.seconds.store(static_cast<float>((time_ + smearDelay_) / rate_), std::memory_order_relaxed);
@@ -970,34 +974,39 @@ void Engine::moveDelay(const Song& song, bool now)
 // What the next 16 frames may read of the rings from before the sound started becomes silence.
 void Engine::clearAhead()
 {
-    if (filled_ < size_)
-        for (int i = 0; i < 2; ++i)
+    // Until a ring fills, its write position equals the number of frames written. The spare
+    // frames beyond the longest delay keep these ranges away from the guard at the start.
+    if (filled_ < clearUntil_)
+    {
+        if (same_)
         {
-            const double* const p = place_[i];
-            const int far = static_cast<int>(std::max({p[0], p[1], p[2]})) + 16, near = static_cast<int>(std::min({p[0], p[1], p[2]})) - 8 - kTick;
-            const int from = std::min(far - filled_, size_ - filled_ - kTick), to = std::max(near - filled_, 1);
-            for (int back = to; back <= from; ++back) // frames before the first one
+            const int from = clearUntil_ - filled_, to = std::max(clearFrom_ - filled_, 1);
+            std::fill(line_ + 2 * (size_ - from), line_ + 2 * (size_ - to + 1), 0.0f);
+        }
+        else
+        {
+            // The two places can be far apart. Only clear what each one needs.
+            for (int i = 0; i < 2; ++i)
             {
-                int at = write_ - filled_ - back;
-                while (at < 0)
-                    at += size_;
-                line_[2 * at + i] = 0.0f;
-                if (at < kGuard)
-                    line_[2 * (at + size_) + i] = 0.0f;
+                const double* const p = place_[i];
+                const int far = static_cast<int>(std::max({p[0], p[1], p[2]})) + 16;
+                const int near = static_cast<int>(std::min({p[0], p[1], p[2]})) - 8 - kTick;
+                for (int back = std::max(near - filled_, 1); back <= far - filled_; ++back)
+                    line_[2 * (size_ - back) + i] = 0.0f;
             }
         }
+    }
     if (smearing_ && smearFilled_ < smearSize_)
         for (int k = 0; k < kStages; ++k)
             for (int i = 0; i < 2; ++i)
             {
                 const int32_t a = backAt_[k][i], b = a + kTick * backStep_[k][i];
                 const int far = (std::max(a, b) >> 16) + 2, near = (std::min(a, b) >> 16) - 1 - kTick;
-                for (int back = std::max(near - smearFilled_, 1); back <= far - smearFilled_; ++back)
+                if (far > smearFilled_)
                 {
-                    const int at = (smearWrite_ - smearFilled_ - back) & smearMask_;
-                    smear_[k][i][at] = 0.0f;
-                    if (at < kGuard)
-                        smear_[k][i][at + smearSize_] = 0.0f;
+                    const int from = far - smearFilled_, to = std::max(near - smearFilled_, 1);
+                    float* const ring = smear_[k][i];
+                    std::fill(ring + smearSize_ - from, ring + smearSize_ - to + 1, 0.0f);
                 }
             }
 }
@@ -1056,17 +1065,17 @@ void Engine::oscillate()
             const U4 here = angles(at);
             s[0] = sine(here);
             c[0] = sine(here + quarterTurn());
-            if (! stepKnown_ || d != stepOf_)
+            if (! stepKnown_[i] || d != stepOf_[i])
             {
                 const uint32_t on[4] = {4 * d, 4 * d + (1u << 30), 0, 0};
                 float turned[4];
                 store4(turned, sine(angles(on)));
-                step_[0] = turned[0];
-                step_[1] = turned[1];
-                stepOf_ = d;
-                stepKnown_ = true;
+                step_[i][0] = turned[0];
+                step_[i][1] = turned[1];
+                stepOf_[i] = d;
+                stepKnown_[i] = true;
             }
-            const F2 step = load2(step_);
+            const F2 step = load2(step_[i]);
             for (int k = 1; k < 4; ++k)
             {
                 s[k] = plusLane<0>(timesLane<1>(s[k - 1], step), c[k - 1], step);
