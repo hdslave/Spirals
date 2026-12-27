@@ -23,15 +23,16 @@ the two products holds only the frequencies moved up, the sum only those moved d
 - **ANTI REFL.** What is shifted below 0 Hz comes back up mirrored, because a real signal has no negative frequencies. The
   same happens above half the sample rate. A mirrored part turns the other way round, so a second pair of all-pass chains
   tells it apart and removes it.
-- **The two edges.** Below 30 Hz, and within 30 Hz of half the sample rate, the two chains are no longer a quarter turn apart.
-  At some angles they add up there, to 3 dB more than went in. No one hears that once. But with FEEDBACK above 70 % it would
-  grow from repeat to repeat, until it bends all the rest. A PHASE that stands grows at one edge. A slow shift, or an LFO,
-  can meet the same sound at the worst angle every time. A fast shift takes a sound away from the edge in two halves, and
-  the next repeat brings both back together: 3 dB in two repeats, from 84 % FEEDBACK. So the engine adds up how much each
-  edge can have grown. After 17 dB it closes that edge, within 36 ms: the high-pass goes to at least 14 Hz, or the low-pass
-  is never quite open. A repeat then loses 0.02 dB at 15 kHz and 0.06 dB at 41 Hz.
-- **What can still grow.** An LFO that pulls DELAY far and fast, 8 times a second or more, squeezes the sound together. From
-  about 80 % FEEDBACK some of these settings go on by themselves, as on a tape machine. The bend above full scale holds them.
+- **The two edges.** Near 0 Hz and half the sample rate, the two chains are no longer a quarter turn apart. At some
+  angles they add up to 3 dB of gain. With FEEDBACK above 70 %, energy at either edge can grow on each repeat and
+  eventually distort the rest of the signal. A slow shift or LFO can keep landing on the same angle. A fast shift
+  can also bring energy back to the edge two repeats later, with enough gain for growth above about 84 % FEEDBACK.
+- **Feedback protection.** The engine estimates growth at each edge independently. At about 17 dB of accumulated gain
+  it fades in a filter over about 36 ms at 44.1 kHz. At the lower edge it raises the high-pass to at least 14 Hz.
+  At the upper edge it keeps the low-pass partly in the signal path even when the control reads Open.
+- **What can still grow.** Deep, fast DELAY modulation can compress the repeats in time. With the LFO at 8 Hz or
+  faster and FEEDBACK above about 80 %, some settings sustain themselves. The feedback saturates above full scale.
+  Turn down FEEDBACK or LFO AMOUNT to let the sound die away.
 - **BEAT** locks the oscillator's angle to the place in the song, not only its speed. A swell lands on the same beat every
   time.
 - **NOTE** shifts by the frequency of a note: the last one played plus the semitones of SHIFT.

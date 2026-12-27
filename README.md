@@ -38,7 +38,7 @@ chord. Here small shifts move and beat, and large ones make bells and metal.
 | Sideband | **Up** shifts one way, **Down** the other way. In the middle both sound at once, which is ring modulation |
 | Delay | 0.02 ms to 1 second, or 1/128 to 1/2 with Delay Sync |
 | Delay Sync | Sets the time in notes of the song's tempo. On the panel it keeps the time you hear, to the nearest note |
-| Feedback | 0 to 100 %. At 100 % with the filters open and no Smear the repeats stay |
+| Feedback | 0 to 100 %. For sustained repeats, start with Plain Echo and turn Feedback up to 100 % |
 | Cross | Swaps left and right in each repeat |
 | High-Pass, Low-Pass | Open to 2 kHz, and 100 Hz to open. They are in the feedback, so later repeats get thinner and darker |
 | Smear | Blurs each repeat. With high feedback it is a reverb |
@@ -48,6 +48,9 @@ chord. Here small shifts move and beat, and large ones make bells and metal.
 | LFO Amount | −100 to 100 %. Below zero the wave is upside down |
 | LFO Stereo | Turns the wave the other way on the right channel |
 | LFO Target | Shift, Phase, Low-Pass or Delay |
+
+**High feedback.** If a fast, deep LFO sweeps Delay, the repeats can keep building even with Feedback below 100 %.
+Reduce Feedback or LFO Amount to let them fade. See [how the feedback loop works](docs/design.md#the-frequency-shifter).
 
 ## The panel
 
@@ -69,8 +72,8 @@ chord. Here small shifts move and beat, and large ones make bells and metal.
 
 ## Install
 
-Unzip the SP-16 ZIP on your computer. Drag `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the
-stick.
+Spirals is available as source code. [Build the SP-16 ZIP](#build-and-test), then unzip it on your computer. Drag
+`Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the stick.
 
 ## Build and test
 
@@ -100,19 +103,32 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 ## What was tested
 
-On a Mac, on 64-bit Linux, and as the SP-16 build on an emulated Cortex-A9:
+Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 823 sound engine checks and exercise
+all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
+The same 122 audio fingerprints must match on all three builds.
 
-- the sound engine (797 checks) and the whole plug-in as a host sees it (400,000 to 560,000 checks a run), with every
-  preset, every page, saved projects, sleep, and sound and screen on two threads
-- 122 scenes that must sound the same to the last bit on all three
+An earlier build also loaded, played, saved and reopened in the DriftOS desktop preview. The Linux checks include
+the address, undefined behaviour and thread sanitizers. The ARM build passed 35 sp16plugins conformance checks.
+The checker skipped one instrument-only test. GCC's ThreadSanitizer does not instrument the two atomic fences
+used for screen redraws.
 
-It was also loaded, played, saved and reopened in DriftOS on a computer, with its panel worked by hand.
+### Emulator measurements
 
-The Linux run also uses the address, undefined-behaviour and thread sanitizers. The SP-16 build passes the sp16plugins
-conformance check: 35 passed, none failed, and one skipped because it is for instruments.
+`tools/cost.sh plugin` counts guest instructions per 64-frame block at 44.1 kHz. Each row covers 1,000 blocks.
+Plain Echo and Turning Phase had the lowest and highest preset averages.
 
-A block of 64 frames takes 5,200 to 30,200 instructions with the presets, 800 when nothing sounds, and 61,600 when every
-control moves at once. Those are counts from the emulator, not times. Version 0.1.0 has not run on an SP-16.
+| Scene | Average | Largest block |
+| --- | ---: | ---: |
+| Asleep | 764 | 764 |
+| Plain Echo | 5,163 | 5,163 |
+| Steel Plate | 14,811 | 17,078 |
+| Turning Phase | 29,681 | 30,247 |
+| Ten controls moving with Delay modulation | 61,204 | 61,770 |
+
+The new feedback protection adds work on some settings. Steel Plate previously peaked at 15,039 instructions.
+For first activation, reusing sine values while building the delay table reduced the count in
+`tools/cost.sh plugin load` from 1.024 billion to 53.4 million. Load time and audio performance on a physical
+SP-16 remain unmeasured.
 
 ## Donate
 

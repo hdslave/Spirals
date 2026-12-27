@@ -43,7 +43,9 @@ Good to know
   is ring modulation.
   Times under 20 ms with a shift under 1 Hz make a phaser that never
   stops rising or falling.
-  FEEDBACK at 100 % keeps the repeats for as long as you leave it.
+  For sustained repeats, start with Plain Echo at 100 % FEEDBACK.
+  A fast, deep LFO on DELAY can keep the repeats growing even below
+  100 % FEEDBACK. Turn down FEEDBACK or LFO AMOUNT to fade them out.
 
 Status
   Tested on a desktop computer and on an emulated SP-16 processor. Not
