@@ -5,7 +5,9 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-**Status:** version 0.1.0 has not run on an SP-16 yet. [What was tested](#what-was-tested)
+[**Download Spirals 0.1.0 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/Spirals-0.1.0-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/SHA256SUMS.txt)
+
+Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
 ![The Play tab: repeats that climb](docs/panel/play.png)
 
@@ -73,8 +75,9 @@ back the feedback inside the loop. The knob and saved value stay where you set t
 
 ## Install
 
-Spirals is available as source code. [Build the SP-16 ZIP](#build-and-test), then unzip it on your computer. Drag
-`Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the stick.
+Unzip [Spirals 0.1.0](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/Spirals-0.1.0-SP-16.zip)
+on your computer. Copy `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the USB stick.
+In DriftOS, tap **+ ADD** in the Device Rack, choose **PLUGIN** in SELECT FX, then select **Spirals**.
 
 ## Build and test
 
