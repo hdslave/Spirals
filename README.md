@@ -107,7 +107,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 ## What was tested
 
-Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 907 sound engine checks and exercise
+Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 912 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
 The same 122 audio fingerprints must match on all three builds.
 
@@ -118,35 +118,44 @@ used for screen redraws.
 
 ### Emulator measurements
 
-The table compares the 0.1.0 download with the optimized source at `e80986a`. Counts are QEMU guest
-instructions per 64-frame block at 44.1 kHz. The source changes are unreleased.
+The ten-control sweep at `5c4ee1c` peaked at **29,697 instructions** in a 64-frame block. The previous source
+at `e80986a` peaked at 54,483. Both are unreleased. These are Cortex-A9 guest instructions under QEMU at
+44.1 kHz. Physical SP-16 timing remains open.
 
-`tools/cost.sh --from-start plugin` includes all 2,100 blocks of each preset, starting with the first
-sound. `tools/cost.sh plugin` measures the final 1,000 blocks. Both report the first block measured,
-the largest block and the highest sum of two consecutive measured blocks.
+Run `tools/cost.sh --from-start plugin storm` for the full 2,100 blocks. Shift, Delay, Smear, Phase, Sideband,
+Feedback, High-Pass, Low-Pass, Mix and Rate all move in every block, with the LFO modulating Delay.
+The average was 29,183 instructions. The highest sum of two consecutive blocks fell from 104,154 to 59,342.
+The stereo output matched the 0.1.0 ARM plug-in byte for byte.
 
-| Scene | Peak from start, 0.1.0 | Peak from start, source | Settled average, source | Settled peak, source |
+`tools/cost.sh --from-start plugin` measures each preset from the first sound. `tools/cost.sh plugin` measures
+the final 1,000 blocks separately. Each sleep test measures 1,000 silent blocks.
+
+| Scene | Previous peak from start | New peak from start | New settled average | New settled peak |
 | --- | ---: | ---: | ---: | ---: |
-| Asleep | 773 | 629 | 629 | 629 |
-| Plain Echo | 13,282 | 7,658 | 4,523 | 4,523 |
-| Steel Plate | 26,317 | 15,205 | 11,311 | 11,598 |
-| Soft Tape | 27,154 | 18,581 | 14,825 | 14,897 |
-| Slow Ensemble | 35,127 | 20,841 | 17,353 | 17,425 |
-| Turning Phase | 39,728 | 27,680 | 23,782 | 24,125 |
+| Asleep | 629 | 624 | 624 | 624 |
+| Asleep with automation | 5,156 | 1,751 | 1,734 | 1,751 |
+| Plain Echo | 7,658 | 7,085 | 4,576 | 4,610 |
+| Steel Plate | 15,205 | 13,403 | 10,442 | 10,729 |
+| Soft Tape | 18,581 | 16,951 | 14,293 | 14,404 |
+| Slow Ensemble | 20,841 | 15,219 | 12,711 | 12,820 |
+| Turning Phase | 27,680 | 26,672 | 23,526 | 23,902 |
+| Ten-control sweep | 54,483 | 29,697 | 29,181 | 29,686 |
 
-All 25 presets had lower peaks and lower worst consecutive pairs. Turning Phase had the highest peak.
-Its worst pair fell from 69,487 to 51,379 instructions over the full run. After settling, nine presets
-used 2 to 6 more instructions per block on average. The preset audio and saved states matched 0.1.0
-byte for byte.
+All 25 presets had lower peaks and lower worst consecutive pairs from the first sound. Turning Phase
+remained the heaviest, with a worst pair of 50,086. The same improvements held when resetting after
+2,500 blocks and measuring another 2,100 with the same buffers. The highest reset peak fell from 28,549
+to 27,597 and the worst pair from 52,979 to 51,742. Preset audio and saved states matched 0.1.0 byte for byte.
 
-A separate run played each preset for 2,500 blocks, reset the plug-in, then measured another 2,100
-blocks with the same buffers. Turning Phase again had the highest peak. It fell from 34,077 to 28,549,
-and the highest consecutive pair fell from 63,839 to 52,979.
+Plain Echo was the only preset with a higher settled average, up 53 instructions. Keeping the interpolation
+slopes alongside the delay weights uses 82,560 more bytes shared by all instances. First activation went
+from 53.37 to 53.50 million instructions.
 
-In a separate stress test, ten controls move every block while the LFO modulates Delay. The full-run
-peak fell from 2,469,738 to 54,483. The original spike came from the math library evaluating the Rate
-curve. The engine now checks the rounding to float and uses the original function whenever the result
-is too close to a rounding boundary.
+#### Previous source compared with 0.1.0
+
+At `e80986a`, the ten-control peak had fallen from 2,469,738 to 54,483. The original spike came from the
+math library evaluating the Rate curve. The engine checks the rounding to float and uses the original
+function if the result is too close to a rounding boundary. The highest preset peak from startup fell
+from 39,728 to 27,680 and the highest consecutive pair from 69,487 to 51,379.
 
 #### Earlier measurements for 0.1.0
 
@@ -154,7 +163,7 @@ Steel Plate shifts the two channels in opposite directions. Remembering each cha
 saves work once the shift settles. On startup the engine clears only the parts of the delay lines it
 will read, clearing both channels together where they share a read position. The original startup test
 marked the first 1,100 blocks. Its 0.1.0 count for the first block is one instruction higher than in the
-2,100-block run above.
+2,100-block run for that release.
 
 | Steel Plate | Before | 0.1.0 |
 | --- | ---: | ---: |
