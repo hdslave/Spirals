@@ -104,7 +104,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 ## What was tested
 
-Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 832 sound engine checks and exercise
+Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 836 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
 The same 122 audio fingerprints must match on all three builds.
 
@@ -121,18 +121,26 @@ preset averages.
 
 | Scene | Average | Largest block |
 | --- | ---: | ---: |
-| Asleep | 760 | 760 |
-| Plain Echo | 4,882 | 4,882 |
-| Steel Plate | 11,948 | 12,550 |
-| Turning Phase | 29,468 | 30,034 |
-| Ten controls moving with Delay modulation | 61,263 | 62,094 |
+| Asleep | 773 | 773 |
+| Plain Echo | 4,547 | 4,547 |
+| Steel Plate | 11,305 | 11,907 |
+| Turning Phase | 29,121 | 29,687 |
+| Ten controls moving with Delay modulation | 60,920 | 61,753 |
 
-Steel Plate uses a fixed stereo shift. Reusing the settled modulation and filter settings brought its largest
-block down from 17,078 to 12,550 instructions. Its largest pair of consecutive blocks fell from 33,757 to
-24,701. Measured separately, its first block fell from 42,716 to 40,596. The preset audio stayed bit-identical.
+Compared with `1542a6b`, the average, largest block and largest pair of consecutive blocks fell for all
+25 presets. Their audio and saved states stayed bit-identical. A silent block while asleep went from 760
+to 773 instructions.
 
-The moving-delay protection costs extra work. Compared with the previous build, the largest block rose from
-15,222 to 15,533 instructions for Soft Tape and from 12,043 to 12,298 for Pulled Tape.
+Steel Plate shifts the two channels in opposite directions. Remembering each channel’s oscillator step
+saves work once the shift settles. On startup the engine clears only the parts of the delay lines it
+will read, clearing both channels together where they share a read position.
+
+| Steel Plate | Before | 0.1.0 |
+| --- | ---: | ---: |
+| First block from silence | 40,596 | 26,318 |
+| Largest consecutive pair in the first 1,100 blocks | 71,010 | 42,357 |
+| Largest block after settling | 12,550 | 11,907 |
+| Largest consecutive pair after settling | 24,701 | 23,415 |
 
 For first activation, reusing sine values while building the delay table reduced the count in
 `tools/cost.sh plugin load` from 1.024 billion to 53.4 million. Load time and audio performance on a physical
