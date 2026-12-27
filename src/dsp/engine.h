@@ -118,6 +118,8 @@ private:
     void clearAhead();
     void oscillate();
     void watchEdges();
+    void watchDelay();
+    void hearInput(const float* left, const float* right, int count);
     template <int Frames> float turned(float* x, int count);
     void run(const float* inL, const float* inR, float* outL, float* outR, int frames);
     template <int Frames> void pass(const float* inL, const float* inR, float* outL, float* outR, int count);
@@ -210,6 +212,8 @@ private:
     bool resting_ = true;
     int quiet_ = 0;
     float loudest_ = 0.0f, wetPeak_ = 0.0f;
+    bool watching_ = false;
+    float inputPeak_ = 0.0f, allowance_ = 0.0f, repeatPeak_ = 0.0f, limit_ = 1.0f;
 };
 
 } // namespace spirals

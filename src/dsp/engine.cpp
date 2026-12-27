@@ -321,6 +321,8 @@ void Engine::begin()
     std::memset(closed_, 0, sizeof closed_);
     std::memset(shut_, 0, sizeof shut_);
     ticks_ = 0;
+    watching_ = false;
+    limit_ = 1.0f;
     loudest_ = 0.0f;
     std::memset(turn_, 0, sizeof turn_);
     std::memset(phaseTurn_, 0, sizeof phaseTurn_);
@@ -404,6 +406,8 @@ bool Engine::tick(const Song& song)
         filled_ = std::min(filled_ + kTick, size_);
         smearFilled_ = std::min(smearFilled_ + kTick, smearSize_);
         quiet_ = loudest_ > kQuiet ? 0 : quiet_ + kTick;
+        if (watching_)
+            watchDelay();
         loudest_ = 0.0f;
         if (quiet_ > smearSize_ + 4096)
         {
@@ -543,7 +547,8 @@ void Engine::moveLevels(bool now)
         follow(x, aim, follow_);
         g.to(x);
     };
-    move(feedback_, c.feedback);
+    const float feedback = c.feedback * limit_;
+    move(feedback_, feedback);
     move(dry_, dryAim_);
     move(wet_, wetAim_);
     move(cross_, c.cross ? 1.0f : 0.0f);
@@ -569,7 +574,7 @@ void Engine::moveLevels(bool now)
     ramp(dryRamp_, levelsMove_, dry_);
     ramp(wetRamp_, levelsMove_, wet_);
     ramp(crossRamp_, levelsMove_, cross_);
-    levelsStand_ = feedback_.stands(c.feedback) && dry_.stands(dryAim_) && wet_.stands(wetAim_) && cross_.stands(c.cross ? 1.0f : 0.0f) &&
+    levelsStand_ = feedback_.stands(feedback) && dry_.stands(dryAim_) && wet_.stands(wetAim_) && cross_.stands(c.cross ? 1.0f : 0.0f) &&
                    side_.stands(c.sideband) && clean_.stands(c.antiReflect ? 1.0f : 0.0f);
 }
 
@@ -906,6 +911,14 @@ void Engine::moveDelay(const Song& song, bool now)
     view_.seconds.store(static_cast<float>((time_ + smearDelay_) / rate_), std::memory_order_relaxed);
     share_ = static_cast<float>(4 * kTick / (near + smearDelay_));
     delayStands_ = stands;
+    const bool watch = depth != 0.0f && c.feedback > 0.5f && (c.lfoSync || rateHertz_ > 0.0f);
+    if (watch != watching_)
+    {
+        watching_ = watch;
+        inputPeak_ = allowance_ = repeatPeak_ = 0.0f;
+        limit_ = 1.0f;
+        levelsStand_ = false;
+    }
 }
 
 // What the next 16 frames may read of the rings from before the sound started becomes silence.
@@ -1078,6 +1091,42 @@ void Engine::watchEdges()
         const bool closed = grown_[k] > kMuch || (closed_[k] && grown_[k] > 0.0f);
         filtersStand_ = filtersStand_ && closed == closed_[k];
         closed_[k] = closed;
+    }
+}
+
+// A moving delay can stretch the same part of a repeat again and again. Even without the shifter, the
+// filtered sound can then grow. Measure before writing in place, including when the host splits a tick.
+void Engine::hearInput(const float* left, const float* right, int count)
+{
+    F4 peak = all(inputPeak_);
+    int n = 0;
+    for (; n + 4 <= count; n += 4)
+        peak = higher(peak, higher(size(load4(left + n)), size(load4(right + n))));
+    inputPeak_ = highest(peak);
+    for (; n < count; ++n)
+        inputPeak_ = higher(inputPeak_, higher(absolute(left[n]), absolute(right[n])));
+}
+
+void Engine::watchDelay()
+{
+    // Leave room for repeats to overlap. Follow the input down more slowly than a normal tail, by
+    // half the requested loss per repeat. At full feedback a steady repeat may last indefinitely.
+    // A tail already in the ring counts as input on entry.
+    constexpr float kRoom = 4.0f; // 12 dB above the input
+    if (allowance_ == 0.0f && repeatPeak_ == 0.0f)
+        allowance_ = kRoom * loudest_;
+    const float part = std::min(share_ * 0.25f, 0.02f); // at least 50 ticks per repeat for short delays
+    const float loss = 0.5f * (1.0f - controls.feedback);
+    allowance_ = higher(kRoom * inputPeak_, allowance_ * (1.0f - loss * part));
+    inputPeak_ = 0.0f;
+    // Hold the correction through the gaps between echoes. Let an old peak fall by at least 2 %
+    // per repeat so it can let go even at full feedback. Use the usual FEEDBACK glide.
+    repeatPeak_ = higher(loudest_, repeatPeak_ * (1.0f - higher(loss, 0.02f) * part));
+    const float limit = repeatPeak_ > allowance_ ? allowance_ / repeatPeak_ : 1.0f;
+    if (limit != limit_)
+    {
+        limit_ = limit;
+        levelsStand_ = false;
     }
 }
 
@@ -1853,6 +1902,8 @@ void Engine::process(const float* inL, const float* inR, float* outL, float* out
                 continue;
         }
         const int count = std::min(kTick - at_, frames - n);
+        if (watching_)
+            hearInput(inL + n, inR + n, count);
         run(inL + n, inR + n, outL + n, outR + n, count);
         n += count;
         at_ %= kTick;

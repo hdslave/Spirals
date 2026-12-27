@@ -903,6 +903,41 @@ void edgeTests()
             c.feedback = 0.93f;
             gone(c, f("an LFO in step with the delay, target %g", target));
         }
+    // A moving delay can stretch a return enough to build up even with the shifter bypassed. The
+    // input stays well below the bend in the feedback path. Check both while feeding it and after.
+    struct Sweep
+    {
+        double seconds, hertz;
+        int shape;
+        float depth, feedback;
+    };
+    const Sweep sweeps[] = {{0.025, 16, kSine, 1.0f, 0.9f}, {0.25, 20, kSine, 1.0f, 0.9f},
+                            {0.012, 20, kSquare, 0.5f, 0.95f}, {0.005, 32, kSine, 0.5f, 0.95f}};
+    for (const Sweep& sweep : sweeps)
+        if (mine())
+        {
+            Controls c = plain(sweep.seconds);
+            c.target = kToDelay;
+            c.shape = sweep.shape;
+            c.rate = static_cast<float>(rateKnob(sweep.hertz));
+            c.amount = sweep.depth;
+            c.feedback = sweep.feedback;
+            Made e(c);
+            const Stereo in = noise(2.0, 0.02f, 28.0);
+            const Stereo out = run(e, in);
+            const float most = std::max(peak(out.l, 0, out.l.size()), peak(out.r, 0, out.r.size()));
+            const std::string what = f("delay %g ms, LFO %g Hz", 1000.0 * sweep.seconds, sweep.hertz);
+            check(most > 0.01f && most < 0.2f, what + f(": peak %g", most));
+            check(e.resting(), what + ": the repeats die away");
+            if (sweep.hertz == 16)
+            {
+                e.reset();
+                Play odd;
+                odd.block = 13;
+                const Stereo split = run(e, in, odd);
+                check(split.l == out.l && split.r == out.r, "the moving delay gives the same sound after reset in odd blocks");
+            }
+        }
     // The edges are where the sample rate puts them.
     for (const double rate : {48000.0, 96000.0, 192000.0})
         if (mine())
