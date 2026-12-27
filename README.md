@@ -31,7 +31,7 @@ chord. Here small shifts move and beat, and large ones make bells and metal.
 
 | Control | What it does |
 | --- | --- |
-| Range | What SHIFT counts in. **Fine**: up to 200 Hz each way. **Wide**: up to 20 kHz. **Beat**: one turn of the shifter in 8 bars to 1/64, in step with the song. **Note**: 24 semitones either side of the last note played, or of C4 if there was none |
+| Range | What SHIFT counts in. **Fine**: up to 200 Hz each way. **Wide**: up to 20 kHz. **Beat**: one turn of the shifter in 8 bars to 1/64, in step with the song. **Note**: 24 semitones either side of the last key still held, or of C4 when no keys are held |
 | Shift | How far each repeat is shifted, up or down |
 | Anti Refl | Stops what is shifted below 0 Hz from coming back up as a mirror image |
 | Phase | The phase of the shifter, −180 to 180 degrees. Heard with short times and small shifts |

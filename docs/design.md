@@ -38,7 +38,9 @@ the two products holds only the frequencies moved up, the sum only those moved d
   that correction. The first echo, the dry signal and the stored control value keep their original levels.
 - **BEAT** locks the oscillator's angle to the place in the song, not only its speed. A swell lands on the same beat every
   time.
-- **NOTE** shifts by the frequency of a note: the last one played plus the semitones of SHIFT.
+- **NOTE** adds SHIFT in semitones to the most recently pressed key still held. Releasing that key returns to the
+  previous held key, or C4 when none are held. The effect tracks up to 128 presses, replacing the oldest first.
+  In hosts that send no notes to effects, the reference stays at C4.
 - **Nothing to shift.** The quarter turn also spreads a sound out: a click that has been through it many times becomes a short
   sweep. That belongs to the sound of a shifted echo, but not to a plain one. So with SHIFT and PHASE at 0, and no LFO on
   them, the sound goes past the shifter, and a repeat is the same click as the first. The way there and back is a fade, and

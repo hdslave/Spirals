@@ -155,7 +155,7 @@ class PluginBase
     bool sendScreenEdits(const clap_input_events_t* in, const clap_output_events_t* out);
     void requestScreenFlush(); // [main]
     void setFromHost(uint32_t index, double value);
-    double clamp(uint32_t index, double value) const;
+    double clamp(uint32_t index, double value, bool fromHost = false) const;
     bool saveState(const clap_ostream_t* stream);
     bool loadState(const clap_istream_t* stream);
 

@@ -27,7 +27,7 @@ Range
   FINE      Up to 200 Hz up or down
   WIDE      Up to 20 kHz
   BEAT      One turn in 8 bars to 1/64, in step with the song
-  NOTE      24 semitones around the last note, or around C4
+  NOTE      24 semitones around the last held key, or around C4
 
 Switches
   ANTI REFL    Stops what is shifted below 0 Hz from coming back up

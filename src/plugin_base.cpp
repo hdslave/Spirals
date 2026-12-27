@@ -33,18 +33,21 @@ int PluginBase::indexOf(clap_id id) const
     return -1;
 }
 
-double PluginBase::clamp(uint32_t index, double v) const
+double PluginBase::clamp(uint32_t index, double v, bool fromHost) const
 {
     const ParamInfo& p = def_.params[index];
     if (! std::isfinite(v))
         return p.def;
     v = std::min(p.max, std::max(p.min, v));
-    return (p.flags & CLAP_PARAM_IS_STEPPED) ? std::round(v) : v;
+    // CLAP events truncate stepped values. The panel snaps to the nearest choice.
+    if (p.flags & CLAP_PARAM_IS_STEPPED)
+        return fromHost ? std::trunc(v) : std::round(v);
+    return v;
 }
 
 void PluginBase::setFromHost(uint32_t index, double v)
 {
-    v = clamp(index, v);
+    v = clamp(index, v, true);
     hostRevision_[index].fetch_add(1, std::memory_order_relaxed);
     values_[index].store(v, std::memory_order_relaxed);
     if (applied_[index] != v)

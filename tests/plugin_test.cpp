@@ -927,6 +927,8 @@ void testHosts()
 void testNotes()
 {
     Plugin p;
+    p.set("Range", 1.75);
+    check(p.value("Range") == 1.0, "host values for stepped controls truncate");
     p.set("Range", 3.0);
     double up = 0.0;
     check(p.params->text_to_value(p.p, p.id("Shift"), "+12 st", &up), "an octave");
@@ -953,6 +955,26 @@ void testNotes()
         const double got = measure::tone(a.l, 11025, 44100, 1000.0 + hertz), rest = measure::tone(a.l, 11025, 44100, 1000.0 - hertz);
         check(got > 0.35 && rest < 0.001, "key " + std::to_string(key) + " shifts by " + std::to_string(hertz) + " Hz: " + std::to_string(got) + " and " + std::to_string(rest));
     }
+    const auto midi = [](uint8_t status, uint8_t key, uint8_t value) {
+        Timed t{0, {}};
+        t.e.midi = {{sizeof t.e.midi, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {status, key, value}};
+        return t;
+    };
+    const auto held = [&](int key, std::vector<Timed> events, const char* what) {
+        const Audio a = p.run(22050, low, events);
+        const double frequency = 1000.0 + 880.0 * std::pow(2.0, (key - 69) / 12.0);
+        check(measure::tone(a.l, 11025, 22050, frequency) > 0.35, what);
+    };
+    held(60, {note(0, CLAP_EVENT_NOTE_CHOKE, -1, -1, 0, -1)}, "choke returns the interval to C4");
+    held(72, {note(0, CLAP_EVENT_NOTE_ON, 69, 1), note(0, CLAP_EVENT_NOTE_ON, 72, 2),
+              note(0, CLAP_EVENT_NOTE_ON, 72, 3), note(0, CLAP_EVENT_NOTE_OFF, 72, 3)}, "one press of that key remains");
+    held(69, {note(0, CLAP_EVENT_NOTE_OFF, 72, 2)}, "last held key after two releases of the same pitch");
+    held(60, {note(0, CLAP_EVENT_NOTE_OFF, -1, -1, 0, -1)}, "all notes off returns to C4");
+    held(65, {midi(0x90, 65, 80), midi(0x91, 70, 80), midi(0x91, 70, 0)}, "MIDI zero velocity releases a key");
+    held(65, {midi(0x91, 65, 80), midi(0xb1, 123, 0)}, "MIDI all notes off leaves other channels alone");
+    held(60, {midi(0xb0, 123, 0)}, "MIDI all notes off");
+    held(60, {midi(0x92, 65, 80), midi(0x82, 65, 0)}, "MIDI note off");
+    held(60, {midi(0x90, 65, 80), midi(0xb0, 120, 0)}, "MIDI all sound off");
 }
 
 // What goes on while nothing sounds: the page still shows what changes, and SYNC still knows the tempo.
@@ -1308,6 +1330,12 @@ void testTouch()
     q.set("Feedback", 0.3);
     drag(q, 290, 220, 370, 224);
     check(q.value("Feedback") > 0.5 && q.value("Feedback") < 0.7, "a knob is dragged: " + std::to_string(q.value("Feedback")));
+    const double dragged = q.value("Feedback");
+    q.set("Feedback", 0.3);
+    q.screen->touch(q.p, SIXTEEN_TOUCH_DOWN, 290, 220);
+    q.screen->touch(q.p, SIXTEEN_TOUCH_MOVE, 370, 224);
+    q.screen->touch(q.p, SIXTEEN_TOUCH_UP, 370, 224);
+    check(q.value("Feedback") == dragged, "a quick drag turns the knob just as far as a slow drag");
     const double cross = q.value("Cross");
     tap(q, 420, 220);
     check(q.value("Cross") == 1.0 - cross, "a tap turns a switch");
@@ -1344,6 +1372,25 @@ void testTouch()
     q.screen->selector_push(q.p);
     q.screen->selector_turn(q.p, -1);
     check(text("Shift") == "-1 st", "by a semitone in Note: " + text("Shift"));
+
+    for (int range = 0; range < 4; ++range)
+    {
+        q.set("Range", range);
+        q.set("Shift", 0.013);
+        const double before = q.value("Shift");
+        q.screen->selector_turn(q.p, 0);
+        check(q.value("Shift") == before, "zero detents leave an off-grid shift alone");
+        for (int n : {3, -4})
+        {
+            q.screen->selector_push(q.p);
+            q.screen->selector_turn(q.p, n);
+            const double batch = q.value("Shift");
+            q.screen->selector_push(q.p);
+            for (int i = 0; i < std::abs(n); ++i)
+                q.screen->selector_turn(q.p, n < 0 ? -1 : 1);
+            check(q.value("Shift") == batch, "a selector turn counts every detent");
+        }
+    }
 
     // Version 1 of the extension
     const auto* one = static_cast<const sixteen_plugin_screen_v1_t*>(q.p->get_extension(q.p, SIXTEEN_EXT_SCREEN_V1));

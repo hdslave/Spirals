@@ -133,8 +133,78 @@ bool Spirals::onActivate(double sampleRate)
         engine_.reset();
     if (! ready_)
         return false;
+    heldCount_ = 0;
     tail_.store(engine_.tail(), std::memory_order_relaxed);
     tailMoved_ = false;
+    return true;
+}
+
+void Spirals::onReset()
+{
+    heldCount_ = 0;
+    engine_.reset();
+    if (screenOpen_.load(std::memory_order_relaxed) && choice(pRange) == kNote)
+        screenChanged();
+}
+
+bool Spirals::noteEvent(const clap_event_header_t* event)
+{
+    Held n;
+    bool down = false;
+    if (event->type == CLAP_EVENT_MIDI)
+    {
+        const auto* midi = reinterpret_cast<const clap_event_midi_t*>(event);
+        if (midi->port_index != 0)
+            return false;
+        const auto* m = midi->data;
+        const int status = m[0] & 0xf0;
+        n = {-1, static_cast<int16_t>(m[0] & 15), static_cast<int16_t>(m[1] & 127)};
+        if (status == 0x90)
+            down = m[2] != 0;
+        else if (status == 0xb0 && (m[1] == 120 || m[1] == 123) && m[2] == 0)
+            n.key = -1;
+        else if (status != 0x80)
+            return false;
+    }
+    else if (event->type == CLAP_EVENT_NOTE_ON || event->type == CLAP_EVENT_NOTE_OFF || event->type == CLAP_EVENT_NOTE_CHOKE)
+    {
+        const auto* note = reinterpret_cast<const clap_event_note_t*>(event);
+        down = event->type == CLAP_EVENT_NOTE_ON;
+        if (note->port_index != 0 && (down || note->port_index != -1))
+            return false;
+        n = {note->note_id, note->channel, note->key};
+    }
+    else
+        return false;
+
+    const auto key = [&] { return heldCount_ ? held_[heldCount_ - 1].key : kFirstNote; };
+    const int before = key();
+    if (down)
+    {
+        if (n.key < 0 || n.key > 127 || n.channel < 0 || n.channel > 15)
+            return false;
+        if (heldCount_ == kHeld) // steal the oldest, without allocating on the audio thread
+        {
+            --heldCount_;
+            std::memmove(held_, held_ + 1, sizeof(Held) * heldCount_);
+        }
+        held_[heldCount_++] = n;
+    }
+    else
+    {
+        int keep = 0;
+        for (int i = 0; i < heldCount_; ++i)
+        {
+            const Held h = held_[i];
+            if ((n.id == -1 || h.id == n.id) && (n.channel == -1 || h.channel == n.channel) && (n.key == -1 || h.key == n.key))
+                continue;
+            held_[keep++] = h;
+        }
+        heldCount_ = keep;
+    }
+    if (before == key())
+        return false;
+    engine_.noteOn(key());
     return true;
 }
 
@@ -174,11 +244,6 @@ clap_process_status Spirals::onProcess(const clap_process_t* p)
         if (open) // it shows times in the song's tempo
             screenChanged();
     }
-    const auto noteOn = [&](int key) {
-        engine_.noteOn(key);
-        if (open && choice(pRange) == kNote)
-            screenChanged();
-    };
     slices(
         p,
         [&](uint32_t from, uint32_t to) {
@@ -195,18 +260,8 @@ clap_process_status Spirals::onProcess(const clap_process_t* p)
         [&](const clap_event_header_t* e) {
             if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || paramEvent(e))
                 return;
-            if (e->type == CLAP_EVENT_NOTE_ON)
-            {
-                const int key = reinterpret_cast<const clap_event_note_t*>(e)->key;
-                if (key >= 0 && key < 128)
-                    noteOn(key);
-            }
-            else if (e->type == CLAP_EVENT_MIDI)
-            {
-                const uint8_t* m = reinterpret_cast<const clap_event_midi_t*>(e)->data;
-                if ((m[0] & 0xf0) == 0x90 && m[2] > 0)
-                    noteOn(m[1] & 0x7f);
-            }
+            if (noteEvent(e) && open && choice(pRange) == kNote)
+                screenChanged();
         });
     if (tailMoved_)
     {

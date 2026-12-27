@@ -32,7 +32,7 @@ public:
 
 protected:
     bool onActivate(double sampleRate) override;
-    void onReset() override { engine_.reset(); }
+    void onReset() override;
     clap_process_status onProcess(const clap_process_t* p) override;
     const void* onExtension(const char* id) override;
     void onParamChanged(uint32_t index, double value) override;
@@ -42,6 +42,7 @@ private:
     bool on(Param p) const { return value(p) > 0.5; }
     int choice(Param p) const { return static_cast<int>(value(p) + 0.5); }
 
+    bool noteEvent(const clap_event_header_t* event);
     Engine engine_;
     bool ready_ = false; // [main] the engine has its memory
     double readyRate_ = 0.0;
@@ -52,6 +53,16 @@ private:
     bool tailMoved_ = false;                 // [audio]
     double perFrame_ = 0.0;                  // [audio] the tempo, in beats
     uint32_t sinceDrawn_ = 0, stillFor_ = 0; // [audio]
+
+    // Newest held key wins. Keep note ids so two presses of the same key can end independently.
+    struct Held
+    {
+        int32_t id;
+        int16_t channel, key;
+    };
+    static constexpr int kHeld = 128;
+    Held held_[kHeld];
+    int heldCount_ = 0; // [audio]
 };
 
 } // namespace spirals

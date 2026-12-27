@@ -317,7 +317,9 @@ uint32_t SpiralsScreen::paint(Canvas& c, bool full, sixteen_screen_rect_t* dirty
         Rect r = rect_[p].intersect(whole);
         if (r.empty())
             continue;
-        if (p == kSide && ! full && now.page == kPageLfo && now.page == shown_.page && ! movesLfo(now, shown_))
+        // On very small canvases the wave insets overlap the controls. Repaint the whole panel there.
+        if (p == kSide && ! full && now.page == kPageLfo && now.page == shown_.page && ! movesLfo(now, shown_) &&
+            r.w > 20 && lfoLayout(r).pad.h > 16)
         {
             // The LFO goes on all the time, and only its dot moves.
             const Rect pad = lfoLayout(rect_[kSide]).pad;
@@ -951,16 +953,18 @@ bool SpiralsScreen::touch(int32_t phase, int32_t x, int32_t y)
     if (! down_)
         return false;
     // A finger on a list may slip as far as on a button before that is a turn. A switch is only for tapping.
-    const auto slides = [&](int p) {
-        const ParamInfo& d = kParamTable[p];
-        const int slip = d.flags & CLAP_PARAM_IS_ENUM ? kSlop : 10;
-        return ! ((d.flags & CLAP_PARAM_IS_STEPPED) && d.max - d.min < 1.5) && std::abs(x - startX_) > slip;
-    };
-    if (target_.kind == T::kKnob && ! dragging_ && slides(target_.param))
+    if (target_.kind == T::kKnob && ! dragging_)
     {
-        dragging_ = true;
-        startX_ = x;
-        slide(target_, x, y, SIXTEEN_TOUCH_DOWN);
+        const ParamInfo& d = kParamTable[target_.param];
+        const int slip = d.flags & CLAP_PARAM_IS_ENUM ? kSlop : 10;
+        const bool toggle = (d.flags & CLAP_PARAM_IS_STEPPED) && d.max - d.min < 1.5;
+        if (! toggle && std::abs(x - startX_) > slip)
+        {
+            // Discard only the slip distance, even if the host combined several moves.
+            dragging_ = true;
+            startX_ += x > startX_ ? slip : -slip;
+            slide(target_, startX_, y, SIXTEEN_TOUCH_DOWN);
+        }
     }
     if (dragging_)
         slide(target_, x, y, phase);
@@ -979,8 +983,11 @@ bool SpiralsScreen::selectorTurn(int32_t delta)
 {
     const int range = choice(plugin_.value(pRange));
     const double each = range == kBeat ? 1.0 / kCycles : range == kNote ? 1.0 / kNoteReach : 0.02;
-    const double now = plugin_.value(pShift), way = delta > 0 ? 1.0 : delta < 0 ? -1.0 : 0.0;
-    double next = std::clamp(std::round(now / each + way) * each, -1.0, 1.0);
+    if (delta == 0)
+        return false;
+    // Snap on the first detent exactly as on a single turn, then count the rest.
+    const double now = plugin_.value(pShift), way = delta > 0 ? 1.0 : -1.0;
+    double next = std::clamp((std::round(now / each + way) + (delta - way)) * each, -1.0, 1.0);
     if (std::fabs(next) < 1e-9)
         next = 0.0;
     if (next == now)
