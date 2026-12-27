@@ -189,7 +189,7 @@ private:
     double lfoTurns_ = 0.0, lfoOffset_ = 0.0, lfoBeat_ = 0.0;
     int lfoStep_ = -1;
     float rateSeen_ = -1.0f, rateHertz_ = 0.0f, delaySeen_ = -1.0f, delaySeconds_ = 0.0f;
-    bool wasPlaying_ = false;
+    bool wasPlaying_ = false, depthStands_ = false;
     float lfoRaw_ = 0.0f, lfoSmooth_ = 0.0f, lfoSum_ = 0.0f;
     float depth_[kTargets] = {};
 

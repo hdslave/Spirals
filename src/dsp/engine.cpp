@@ -425,6 +425,8 @@ bool Engine::tick(const Song& song)
     // working it out once more would give the same.
     if (now || song.perFrame != perFrame_ || ! alike(controls, seen_))
     {
+        if (now || controls.target != seen_.target || controls.amount != seen_.amount)
+            depthStands_ = false;
         std::memcpy(&seen_, &controls, sizeof seen_);
         perFrame_ = song.perFrame;
         levelsStand_ = shiftStands_ = filtersStand_ = smearStands_ = delayStands_ = false;
@@ -499,8 +501,17 @@ void Engine::moveLfo(const Song& song, bool now)
     lfoBeat_ = song.beat + ahead;
     wasPlaying_ = song.playing;
 
-    for (int i = 0; i < kTargets; ++i)
-        follow(depth_[i], i == c.target ? c.amount : 0.0f, now ? 1.0f : follow_);
+    // The wave keeps running. Only the depth ramps stop, including the one on the previous target.
+    if (! depthStands_)
+    {
+        depthStands_ = true;
+        for (int i = 0; i < kTargets; ++i)
+        {
+            const float aim = i == c.target ? c.amount : 0.0f;
+            follow(depth_[i], aim, now ? 1.0f : follow_);
+            depthStands_ = depthStands_ && depth_[i] == aim;
+        }
+    }
 
     // lfoRaw_ is the shape. lfoSum_ is what DELAY follows: the shape added up, so that the speed of the reading place, and
     // with it the pitch, has the shape.
@@ -596,12 +607,12 @@ void Engine::moveShift(const Song& song, bool now)
     pitch_ = now ? semitones : pitch_ + (semitones - pitch_) * followFast_;
     // At zero free rate the LFO adds a constant offset. Once depth and phase have settled, only the
     // oscillators still need to run. A control change or a new note wakes the calculation again.
-    const bool modulated = depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f ||
-                           ((c.target == kToShift || c.target == kToPhase) && c.amount != 0.0f);
-    const bool fixed = ! c.lfoSync && rateHertz_ == 0.0f && c.shape != kRandom && lfoSmooth_ == 1.0f &&
-                       depth_[kToShift] == (c.target == kToShift ? c.amount : 0.0f) &&
-                       depth_[kToPhase] == (c.target == kToPhase ? c.amount : 0.0f);
-    bool stands = c.range != kBeat && knob_ == c.shift && pitch_ == semitones && (! modulated || fixed);
+    const bool modulated = depth_[kToShift] != 0.0f || depth_[kToPhase] != 0.0f;
+    bool stands = c.range != kBeat && knob_ == c.shift && pitch_ == semitones;
+    if (modulated)
+        stands = stands && depthStands_ && ! c.lfoSync && rateHertz_ == 0.0f && c.shape != kRandom && lfoSmooth_ == 1.0f;
+    else if (! depthStands_ && (c.target == kToShift || c.target == kToPhase))
+        stands = false;
     const float phase = wrapped(c.phase - phaseKnob_);
     phaseKnob_ = now || absolute(phase) < 1e-5f ? c.phase : phaseKnob_ + phase * follow_;
     stands = stands && phaseKnob_ == c.phase;
