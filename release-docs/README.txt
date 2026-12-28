@@ -1,4 +1,4 @@
-hdslave Spirals 0.1.0
+hdslave Spirals 0.1.1
 ===================
 
 An echo with a frequency shifter in its feedback: repeats that climb,

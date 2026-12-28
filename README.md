@@ -5,7 +5,7 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-[**Download Spirals 0.1.0 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/Spirals-0.1.0-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/SHA256SUMS.txt)
+[**SP-16 downloads and checksums**](https://github.com/hdslave/hdslave-Spirals/releases) · [Install](#install)
 
 Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
@@ -75,7 +75,7 @@ back the feedback inside the loop. The knob and saved value stay where you set t
 
 ## Install
 
-Unzip [Spirals 0.1.0](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.0/Spirals-0.1.0-SP-16.zip)
+Unzip the [Spirals SP-16 package](https://github.com/hdslave/hdslave-Spirals/releases)
 on your computer. Copy `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the USB stick.
 In DriftOS, tap **+ ADD** in the Device Rack, choose **PLUGIN** in SELECT FX, then select **Spirals**.
 
@@ -119,8 +119,8 @@ used for screen redraws.
 ### Emulator measurements
 
 The ten-control sweep at `5c4ee1c` peaked at **29,697 instructions** in a 64-frame block. The previous source
-at `e80986a` peaked at 54,483. Both are unreleased. These are Cortex-A9 guest instructions under QEMU at
-44.1 kHz. Physical SP-16 timing remains open.
+at `e80986a` peaked at 54,483. The 0.1.1 build uses the DSP from `5c4ee1c`. These are Cortex-A9 guest
+instructions under QEMU at 44.1 kHz. Physical SP-16 timing remains open.
 
 Run `tools/cost.sh --from-start plugin storm` for the full 2,100 blocks. Shift, Delay, Smear, Phase, Sideband,
 Feedback, High-Pass, Low-Pass, Mix and Rate all move in every block, with the LFO modulating Delay.

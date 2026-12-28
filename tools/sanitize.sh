@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 ulimit -c 0
 out=${OUT:-build-sanitize}
 mkdir -p "$out"
-flags="-std=c++17 -O1 -g -fPIC -ffp-contract=off -fvisibility=hidden -Isrc -isystem external/clap/include -Iexternal/sp16plugins -DSPIRALS_VERSION=\"0.1.0\""
+flags="-std=c++17 -O1 -g -fPIC -ffp-contract=off -fvisibility=hidden -Isrc -isystem external/clap/include -Iexternal/sp16plugins -DSPIRALS_VERSION=\"0.1.1\""
 build() {
     kind=$1
     shift
