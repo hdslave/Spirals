@@ -128,6 +128,7 @@ bool Spirals::onActivate(double sampleRate)
     {
         ready_ = engine_.init(sampleRate);
         readyRate_ = sampleRate;
+        perFrame_ = 0.0; // request a redraw on the first block at the new rate
     }
     else
         engine_.reset();

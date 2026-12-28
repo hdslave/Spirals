@@ -1030,6 +1030,19 @@ void testInSilence()
     char text[64] = "";
     p.params->value_to_text(p.p, p.id("Delay"), p.value("Delay"), text, sizeof text);
     check(p.value("Delay Sync") == 0.0 && ! std::strcmp(text, "333 ms"), std::string("1/8 at 90 bpm is 333 ms: ") + text);
+
+    // The beats per frame stay the same when both rate and tempo double.
+    p.set("Delay Sync", 1.0);
+    p.set("Delay", at);
+    asks("rate and tempo doubling together", [&] {
+        p.deactivate();
+        p.activate(88200.0);
+        p.tempo = 180.0;
+        p.run(64, {});
+    });
+    tap(p, 460, 20);
+    p.params->value_to_text(p.p, p.id("Delay"), p.value("Delay"), text, sizeof text);
+    check(p.value("Delay Sync") == 0.0 && ! std::strcmp(text, "167 ms"), std::string("1/8 at 180 bpm is 167 ms: ") + text);
 }
 
 // A project that is loaded while a finger is on the pad is not changed by that.

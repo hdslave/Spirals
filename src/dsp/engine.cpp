@@ -275,6 +275,7 @@ inline void repeat(float* ring, int size, int write, int frames) // the first fr
 bool Engine::init(double sampleRate)
 {
     rate_ = sampleRate;
+    tempoSeen_ = 0.0; // beats per frame alone no longer identify the displayed tempo
     size_ = (static_cast<int>(kLongest * sampleRate) + 64 + kTick - 1) / kTick * kTick; // so that no tick goes over the end
     smearSize_ = nextPower(static_cast<int>(kLongestStage * 0.001 * sampleRate) + 64);
     smearMask_ = smearSize_ - 1;
