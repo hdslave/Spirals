@@ -651,6 +651,57 @@ Controls wild(int k)
 
 void ruleTests()
 {
+    // Compare a sleeping 64-frame callback with two shorter calls. The
+    // latter always exercise the ordinary dry path and first-frame search.
+    if (mine())
+    {
+        Made a(plain(0.001)), b(plain(0.001));
+        const Song song{0.0, 1.5 / kRate, true};
+        bool same = true;
+        for (int side = 0; side < 2; ++side)
+            for (int at = 0; at < 64; ++at)
+            {
+                a.reset();
+                b.reset();
+                a.controls.mix = b.controls.mix = 0.0f;
+                float l[64]{}, r[64]{}, x[64], y[64];
+                std::fill_n(x, 64, 1.0f);
+                std::fill_n(y, 64, -1.0f);
+                a.process(l, r, x, y, 64, song);
+                b.process(l, r, l, r, 64, song);
+                same &= a.resting() && b.resting() && a.view().tempo.load() == 90.0f && a.view().level.load() == 0.0f;
+                same &= ! std::memcmp(l, x, sizeof l) && ! std::memcmp(r, y, sizeof r);
+                a.controls.mix = b.controls.mix = 0.65f;
+                const auto compare = [&] {
+                    a.process(l, r, x, y, 64, song);
+                    b.process(l, r, l, r, 31, song);
+                    b.process(l + 31, r + 31, l + 31, r + 31, 33, song);
+                    same &= ! std::memcmp(l, x, sizeof l) && ! std::memcmp(r, y, sizeof r);
+                    std::fill_n(l, 64, 0.0f);
+                    std::fill_n(r, 64, 0.0f);
+                };
+                l[3] = -0.0f;
+                compare();
+                r[60] = -1e-6f;
+                compare();
+                same &= a.resting() && b.resting();
+                (side ? r : l)[at] = -0.75f;
+                compare();
+                same &= ! a.resting() && ! b.resting();
+                compare(); // the repeat must arrive on the same frame too
+            }
+        check(same, "a sleeping block preserves tiny inputs and wakes on every frame of either channel");
+    }
+    if (mine())
+    {
+        Made reused(plain(0.012)), fresh(reused.controls);
+        const Stereo in = click(2048);
+        run(reused, in);
+        if (! reused.init(96000.0) || ! fresh.init(96000.0))
+            std::abort();
+        const auto a = run(reused, in), b = run(fresh, in);
+        check(a.l == b.l && a.r == b.r && peak(a.l, 1100, 1200) > 0.5f, "a free delay follows a new sample rate with its knob unchanged");
+    }
     // How time is cut into blocks changes nothing, not a bit.
     if (mine())
         for (int k = 0; k < 16; ++k)

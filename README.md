@@ -119,7 +119,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 ## What was tested
 
-Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 912 sound engine checks and exercise
+Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 914 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
 New instances and recalled version 1 states must match the same 122 audio fingerprints.
 

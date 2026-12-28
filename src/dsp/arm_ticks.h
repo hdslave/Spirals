@@ -12,6 +12,41 @@ namespace spirals::arm
 {
 static_assert(kTick == 16);
 
+// Only all-positive-zero input can skip the dry gain and the
+// sample-accurate wake search. Read both channels before writing.
+SPIRALS_INLINE bool silentBlock(const float* left, const float* right, float* outL, float* outR)
+{
+    uint32_t bits;
+    __asm__ volatile(
+        "vmov.i32 q0, #0\n\t"
+        ".irp src, %[l], %[r], %[l], %[r]\n\t"
+        "vldmia \\src!, {d16-d31}\n\t"
+        "vorr q1, q8, q9\n\t"
+        "vorr q2, q10, q11\n\t"
+        "vorr q3, q12, q13\n\t"
+        "vorr q0, q0, q14\n\t"
+        "vorr q1, q1, q2\n\t"
+        "vorr q3, q3, q15\n\t"
+        "vorr q0, q0, q1\n\t"
+        "vorr q0, q0, q3\n\t"
+        ".endr\n\t"
+        "vorr d0, d0, d1\n\t"
+        "vpmax.u32 d0, d0, d0\n\t"
+        "vmov.32 %[bits], d0[0]\n\t"
+        "cmp %[bits], #0\n\t"
+        "bne 1f\n\t"
+        // All eight vectors in the last load are known to be zero.
+        ".rept 2\n\t"
+        "vstmia %[a]!, {d16-d31}\n\t"
+        "vstmia %[b]!, {d16-d31}\n\t"
+        ".endr\n\t"
+        "1:"
+        : [bits] "=&r"(bits), [l] "+&r"(left), [r] "+&r"(right), [a] "+&r"(outL), [b] "+&r"(outR)
+        :
+        : "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q11", "q12", "q13", "q14", "q15", "cc", "memory");
+    return bits == 0;
+}
+
 // A full moving tick far from the write head needs only the regular
 // kernels. Load the weights and slopes together and walk the
 // interleaved delay once. Use the same pairwise sums as Place::one.

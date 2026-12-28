@@ -296,6 +296,13 @@ bool Engine::init(double sampleRate)
     followLock_ = each16(0.020);
     followTime_ = each16(0.080);
     followLength_ = each16(0.060);
+    delaySeen_ = -1.0f; // the free delay is cached in frames at this rate
+    shiftScale_ = static_cast<float>(kTurn / rate_);
+    shiftLimit_ = static_cast<float>(0.4999 * rate_);
+    filterScale_ = static_cast<float>(3.14159265358979 / rate_);
+    filterFloor_ = static_cast<float>(14.0 / 44100.0 * rate_);
+    filterKnee_ = static_cast<float>(0.3175 * rate_);
+    filterTop_ = static_cast<float>(0.465 * rate_);
     directStep_ = static_cast<float>(6.28318530718 * 4.0 / sampleRate);
     const double edge = 1.3 * std::pow(sampleRate / 44100.0, 1.5); // a little above what it is from 8 to 192 kHz
     lowEdge_ = static_cast<float>(edge / (1.0 + edge));
@@ -421,7 +428,7 @@ bool alike(const Controls& a, const Controls& b)
 } // namespace
 
 // Returns false when it all has faded away.
-bool Engine::tick(const Song& song)
+bool Engine::tick(const Song& song, bool first)
 {
     const bool now = fresh_;
     if (! now)
@@ -449,9 +456,9 @@ bool Engine::tick(const Song& song)
         }
     }
 
-    // Whatever has arrived where its control stands is left alone until a control or the tempo moves, or the LFO moves it:
-    // working it out once more would give the same.
-    if (now || song.perFrame != perFrame_ || ! alike(controls, seen_))
+    // Host events split process() calls. Only the first tick of this slice
+    // can see a new control value or tempo, unless the engine just woke.
+    if (now || (first && (song.perFrame != perFrame_ || ! alike(controls, seen_))))
     {
         if (now || controls.target != seen_.target || controls.amount != seen_.amount)
             depthStands_ = false;
@@ -682,7 +689,7 @@ void Engine::moveShift(const Song& song, bool now)
 
     const uint32_t previous = advance_[0] | advance_[1];
     const float depth = depth_[kToShift];
-    const auto toTurn = static_cast<float>(kTurn / rate_);
+    const auto toTurn = shiftScale_;
     // The beat correction depends on the accumulated turn as well as the
     // controls. After stereo modulation stops, the phases can still differ.
     const bool together = (! c.stereo || ! modulated) && turn_[0] == turn_[1] && phaseNow_[0] == phaseNow_[1] &&
@@ -722,7 +729,7 @@ void Engine::moveShift(const Song& song, bool now)
             hertz = k < 0.0f ? -hertz : hertz;
         }
 
-        const auto most = static_cast<float>(0.4999 * rate_);
+        const auto most = shiftLimit_;
         hertz = clampTo(hertz, -most, most);
 
         // PHASE goes the short way round, so a full turn of a saw has no seam.
@@ -829,7 +836,7 @@ void Engine::moveFilters(bool now)
 {
     const Controls& c = controls;
     const float amount = now ? 1.0f : follow_;
-    const auto turn = static_cast<float>(3.14159265358979 / rate_);
+    const auto turn = filterScale_;
 
     follow(highKnob_, c.highPass, amount);
     if (now || highKnob_ != highSeen_)
@@ -837,7 +844,7 @@ void Engine::moveFilters(bool now)
         highSeen_ = highKnob_;
         const float octaves = highKnob_ * kHighPassOctaves;
         const float hertz = octaves < kHighPassFoot ? 5.0f * exp2Of(octaves * ((kHighPassFoot + 2.0f) / kHighPassFoot)) : 20.0f * exp2Of(octaves);
-        const float least = shut_[0] * static_cast<float>(14.0 / 44100.0 * rate_);
+        const float least = shut_[0] * filterFloor_;
         highCoef_ = svf(tangent(higher(hertz, least) * turn));
     }
 
@@ -855,7 +862,7 @@ void Engine::moveFilters(bool now)
         // Near the end of the range the filter keeps its shape below 20 kHz instead of folding over, and at the end it lets
         // everything through.
         const float hertz = 100.0f * exp2Of(octave);
-        const auto knee = static_cast<float>(0.3175 * rate_), top = static_cast<float>(0.465 * rate_);
+        const auto knee = filterKnee_, top = filterTop_;
         float place = hertz;
         if (hertz > knee)
             place = std::min(knee + (top - knee) * (hertz - knee) / std::max(40000.0f - knee, 1.0f), top);
@@ -1021,32 +1028,59 @@ void Engine::moveSmear(bool now)
     }
 }
 
+// Count the thresholds crossed, including the original margin. A
+// fast pull used to walk all seven thresholds for each channel.
+static int speedIndex(float speed)
+{
+#if SPIRALS_NEON
+    static_assert(kSpeeds == 8);
+    // The delay can grow by at most 0.9 frames per sample. Speeds are
+    // positive, so the bit patterns have the same order. True lanes
+    // count as -1, and the eighth threshold never contributes.
+    static constexpr float thresholds[] = {kSpeed[0] + 0.02f, kSpeed[1] + 0.02f, kSpeed[2] + 0.02f, kSpeed[3] + 0.02f,
+                                           kSpeed[4] + 0.02f, kSpeed[5] + 0.02f, kSpeed[6] + 0.02f, INFINITY};
+    const auto a = vreinterpretq_u32_f32(vld1q_f32(thresholds));
+    const auto b = vreinterpretq_u32_f32(vld1q_f32(thresholds + 4));
+    const auto v = vreinterpretq_u32_f32(vdupq_n_f32(speed));
+    const uint32x4_t counts = vaddq_u32(vcgtq_u32(v, a), vcgtq_u32(v, b));
+    const uint32x2_t pair = vadd_u32(vget_low_u32(counts), vget_high_u32(counts));
+    return -vget_lane_s32(vreinterpret_s32_u32(vpadd_u32(pair, pair)), 0);
+#else
+    int i = 0;
+    while (i < kSpeeds - 1 && speed > kSpeed[i] + 0.02f)
+        ++i;
+    return i;
+#endif
+}
+
 void Engine::moveDelay(const Song& song, bool now)
 {
     const Controls& c = controls;
     const double most = size_ - 32;
-    double aim;
+    const auto frame = [&](double aim) {
+        if (aim > 0.008 * rate_)
+            aim = nearest(aim); // on a whole frame a repeat loses nothing
+        return clampTo(aim, 1.0, most);
+    };
     if (c.delaySync)
     {
-        aim = kDelayBeats[stepOf(c.delay, kDelaySteps)] / song.perFrame;
+        double aim = kDelayBeats[stepOf(c.delay, kDelaySteps)] / song.perFrame;
         while (aim > most)
             aim *= 0.5;
         // The smear delays too: the repeats stay on the beat, as long as there is room for it.
         if (smearDelay_ > 0.0f)
             aim = std::max(aim - smearDelay_, 32.0);
+        timeAim_ = frame(aim);
     }
     else
     {
         if (c.delay != delaySeen_)
         {
             delaySeen_ = c.delay;
-            delaySeconds_ = audioDelay(c.delay);
+            freeFrames_ = frame(static_cast<double>(audioDelay(c.delay)) * rate_);
         }
-        aim = static_cast<double>(delaySeconds_) * rate_;
+        timeAim_ = freeFrames_;
     }
-    if (aim > 0.008 * rate_)
-        aim = nearest(aim); // on a whole frame a repeat loses nothing
-    timeAim_ = clampTo(aim, 1.0, most);
 
     const double d = timeAim_ - time_;
     if (now || absolute(d) < 0.02)
@@ -1079,9 +1113,7 @@ void Engine::moveDelay(const Song& song, bool now)
         step24_[i] = static_cast<int32_t>(((p[1] - p[0]) / kTick + bend) * kPart);
         more24_[i] = static_cast<int32_t>(2.0 * bend * kPart);
         const auto speed = static_cast<float>(1.0 - std::min(p[1] - p[0], p[2] - p[1]) / kTick);
-        speed_[i] = 0;
-        while (speed_[i] < kSpeeds - 1 && speed > kSpeed[speed_[i]] + 0.02f)
-            ++speed_[i];
+        speed_[i] = speedIndex(speed);
     }
     same_ = base_[0] == base_[1] && place24_[0] == place24_[1] && step24_[0] == step24_[1] && more24_[0] == more24_[1];
     still_ = same_ && place24_[0] == 0 && step24_[0] == 0 && more24_[0] == 0;
@@ -1308,6 +1340,13 @@ void Engine::watchEdges()
 void Engine::hearInput(const float* left, const float* right, int count)
 {
     F4 peak = all(inputPeak_);
+    if (count == kTick)
+    {
+        for (int i = 0; i < kTick; i += 4)
+            peak = higher(peak, higher(size(load4(left + i)), size(load4(right + i))));
+        inputPeak_ = highest(peak);
+        return;
+    }
     int n = 0;
     for (; n + 4 <= count; n += 4)
         peak = higher(peak, higher(size(load4(left + n)), size(load4(right + n))));
@@ -2255,8 +2294,40 @@ void Engine::run(const float* inL, const float* inR, float* outL, float* outR, i
     (this->*way)(inL + n, inR + n, outL + n, outR + n, frames - n);
 }
 
+#if SPIRALS_NEON && ! SPIRALS_ARM_TICKS
+// For hosts with separate buffers, test both inputs before clearing
+// either output. Preserve signed zero on the normal dry path.
+static bool silentBlock(const float* left, const float* right, float* outL, float* outR)
+{
+    uint32x4_t bits = vdupq_n_u32(0);
+    for (int i = 0; i < 64; i += 4)
+    {
+        const auto l = vreinterpretq_u32_f32(vld1q_f32(left + i));
+        const auto r = vreinterpretq_u32_f32(vld1q_f32(right + i));
+        bits = vorrq_u32(bits, vorrq_u32(l, r));
+    }
+    const auto pair = vorr_u32(vget_low_u32(bits), vget_high_u32(bits));
+    if (vget_lane_u32(vpmax_u32(pair, pair), 0) != 0)
+        return false;
+    if (outL != left)
+        std::memset(outL, 0, 64 * sizeof(float));
+    if (outR != right)
+        std::memset(outR, 0, 64 * sizeof(float));
+    return true;
+}
+#endif
+
 void Engine::process(const float* inL, const float* inR, float* outL, float* outR, int frames, Song song)
 {
+#if SPIRALS_NEON
+#if SPIRALS_ARM_TICKS
+    using arm::silentBlock;
+#endif
+    // Leave a non-silent first frame to the regular wake path.
+    if (resting_ && frames == 64 && song.perFrame == tempoSeen_ && inL[0] == 0.0f && inR[0] == 0.0f &&
+        silentBlock(inL, inR, outL, outR))
+        return;
+#endif
     const FlushTiny flush;
     if (song.perFrame != tempoSeen_)
     {
@@ -2313,7 +2384,8 @@ void Engine::process(const float* inL, const float* inR, float* outL, float* out
         {
             Song here = song;
             here.beat += n * song.perFrame;
-            if (! tick(here))
+            // The initial partial tick, if any, ends before frame kTick.
+            if (! tick(here, n < kTick))
                 continue;
         }
         const int count = std::min(kTick - at_, frames - n);

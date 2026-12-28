@@ -233,7 +233,15 @@ clap_process_status Spirals::onProcess(const clap_process_t* p)
             perFrame = std::min(std::max(t->tempo, 1.0), 10000.0) / (60.0 * sampleRate_);
         if (t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
         {
+#if defined(__arm__)
+            // ARMv7 converts 32-bit integers in hardware. Both halves
+            // and the power-of-two scales are exact until the final sum.
+            const auto high = static_cast<int32_t>(t->song_pos_beats >> 32);
+            const auto low = static_cast<uint32_t>(t->song_pos_beats);
+            beat = (static_cast<double>(high) * 4294967296.0 + low) / static_cast<double>(CLAP_BEATTIME_FACTOR);
+#else
             beat = static_cast<double>(t->song_pos_beats) / static_cast<double>(CLAP_BEATTIME_FACTOR);
+#endif
             playing = (t->flags & CLAP_TRANSPORT_IS_PLAYING) != 0;
         }
     }

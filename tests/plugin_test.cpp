@@ -1711,6 +1711,7 @@ Audio lockRun(const LockScene& scene, bool original)
         {
             auto old = saved;
             old.front() = 1;
+            p.set("Mix", p.value("Mix") < 0.5 ? 1.0 : 0.0); // a no-op load must fail this check
             check(p.load(old) && p.save() == saved, scene.name + ": upgrade version 1 without changing controls");
         }
     }

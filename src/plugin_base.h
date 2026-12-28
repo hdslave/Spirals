@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -188,6 +189,55 @@ class PluginBase
 
     friend struct Glue;
 };
+
+inline int PluginBase::indexOf(clap_id id) const
+{
+    // Spirals assigns ids in order, starting at one. Keep the search for
+    // non-contiguous ids and check the candidate before using it.
+    if (id - 1 < def_.paramCount && def_.params[id - 1].id == id)
+        return static_cast<int>(id - 1);
+    for (uint32_t i = 0; i < def_.paramCount; ++i)
+        if (def_.params[i].id == id)
+            return static_cast<int>(i);
+    return -1;
+}
+
+inline double PluginBase::clamp(uint32_t index, double v, bool fromHost) const
+{
+    const ParamInfo& p = def_.params[index];
+    if (! std::isfinite(v))
+        return p.def;
+    v = std::min(p.max, std::max(p.min, v));
+    // CLAP events truncate stepped values. The panel snaps to the nearest choice.
+    if (p.flags & CLAP_PARAM_IS_STEPPED)
+        return fromHost ? std::trunc(v) : std::round(v);
+    return v;
+}
+
+inline void PluginBase::setFromHost(uint32_t index, double v)
+{
+    v = clamp(index, v, true);
+    hostRevision_[index].fetch_add(1, std::memory_order_relaxed);
+    values_[index].store(v, std::memory_order_relaxed);
+    if (applied_[index] != v)
+    {
+        applied_[index] = v;
+        onParamChanged(index, v);
+    }
+}
+
+inline bool PluginBase::paramEvent(const clap_event_header_t* e)
+{
+    if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
+        return false;
+    const auto* ev = reinterpret_cast<const clap_event_param_value_t*>(e);
+    // A value with a note id, key or channel would be per-note automation; these parameters have none (no
+    // CLAP_PARAM_IS_AUTOMATABLE_PER_* flag), so every value applies to the whole plug-in.
+    const int i = indexOf(ev->param_id);
+    if (i >= 0)
+        setFromHost(static_cast<uint32_t>(i), ev->value);
+    return true;
+}
 
 template <class Render, class Handle> void PluginBase::slices(const clap_process_t* p, Render&& render, Handle&& handle)
 {

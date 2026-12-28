@@ -108,7 +108,7 @@ private:
     };
 
     void begin();
-    bool tick(const Song& song);
+    bool tick(const Song& song, bool first);
     void moveLfo(const Song& song, bool now);
     void wave();
     void updateMix();
@@ -138,6 +138,8 @@ private:
     static Svf svf(float g);
 
     double rate_ = 0.0;
+    float shiftScale_ = 0.0f, shiftLimit_ = 0.0f;
+    float filterScale_ = 0.0f, filterFloor_ = 0.0f, filterKnee_ = 0.0f, filterTop_ = 0.0f;
     float follow_ = 0.0f, followFast_ = 0.0f, followLock_ = 0.0f, followTime_ = 0.0f, followLength_ = 0.0f; // for each tick
     View view_;
 
@@ -193,7 +195,8 @@ private:
 
     double lfoTurns_ = 0.0, lfoOffset_ = 0.0, lfoBeat_ = 0.0;
     int lfoStep_ = -1;
-    float rateSeen_ = -1.0f, rateHertz_ = 0.0f, delaySeen_ = -1.0f, delaySeconds_ = 0.0f;
+    float rateSeen_ = -1.0f, rateHertz_ = 0.0f, delaySeen_ = -1.0f;
+    double freeFrames_ = 0.0;
     bool wasPlaying_ = false, depthStands_ = false;
     float lfoRaw_ = 0.0f, lfoSmooth_ = 0.0f, lfoSum_ = 0.0f;
     float depth_[kTargets] = {};

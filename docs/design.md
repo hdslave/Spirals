@@ -94,11 +94,15 @@ The SP-16 has a Cortex-A9. A block of 64 frames has 1,451 µs for everything the
 - **Stage by stage.** Each stage works through up to 16 frames before the next one begins, two or four frames at a time. That
   needs a delay of at least as many frames. For delays of less than 4 frames, `few()` takes the whole way frame by frame.
 - **What stands still costs nothing.** Coefficients, curves and ramps are only worked out while a control, the tempo or the LFO
-  moves them. There are two versions of each loop, for values that move and for values that do not.
+  moves them. The first tick after an event checks the controls. Later ticks in that slice can keep the ramps moving
+  without checking the same controls again. The free delay keeps its target in frames until the knob or sample rate changes.
 - **Nothing waits.** A multiply-add takes the A9 about ten cycles, and a chain of all-pass sections is one long wait. So each
   section works two frames behind the one before it, and three of them run side by side. Compilers undo that order, so this
   one step (`three()` in `src/dsp/simd.h`) is written in assembly. The plain version beside it gives the same bits.
-- **Silence** is passed on four frames at a time without waking the engine.
+- **Silence.** On a sleeping track, NEON checks both inputs of a 64-frame block before writing either output.
+  With unchanged tempo and all bits zero, it can pass silence through without calculating the mix. Any other input goes
+  through the ordinary dry gain and wake search, including tiny signals and negative zero. Events still split the block
+  at their original frames.
 - **The panel** paints only what changed. Thin curves are drawn a column or a row at a time (`Canvas::thread()`), and the
   level, which moves all the time, is a rectangle of its own.
 
