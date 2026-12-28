@@ -5,7 +5,7 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-[**SP-16 downloads and checksums**](https://github.com/hdslave/hdslave-Spirals/releases) · [Install](#install)
+[**Download Spirals 0.2.0 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/Spirals-0.2.0-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/SHA256SUMS.txt)
 
 Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
@@ -86,7 +86,7 @@ factory preset switches that instance to the new sound. Use 0.2.0 or later to re
 
 ## Install
 
-Unzip the [Spirals SP-16 package](https://github.com/hdslave/hdslave-Spirals/releases)
+Unzip [Spirals 0.2.0](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/Spirals-0.2.0-SP-16.zip)
 on your computer. Copy `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the USB stick.
 In DriftOS, tap **+ ADD** in the Device Rack, choose **PLUGIN** in SELECT FX, then select **Spirals**.
 
@@ -128,6 +128,11 @@ The checker skipped one instrument-only test. GCC's ThreadSanitizer does not ins
 used for screen redraws.
 
 ### Emulator measurements
+
+In 0.2.0 the ten-control sweep averaged **29,187** instructions per 64 frames and peaked at **29,701**.
+The largest consecutive pair totaled 59,350. Steel Plate peaked at 13,434. The sleeping
+plug-in peaked at 626, or 1,753 with automation. These are Cortex-A9 guest instructions
+under QEMU at 44.1 kHz. The 0.2.0 ARM plug-in matched both sets of 122 audio fingerprints.
 
 The ten-control sweep at `5c4ee1c` peaked at **29,697 instructions** in a 64-frame block. The previous source
 at `e80986a` peaked at 54,483. The 0.1.1 release (`f42035b`) matched the measurements at `5c4ee1c` after the
