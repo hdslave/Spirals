@@ -5,7 +5,7 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-[**Download Spirals 0.2.0 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/Spirals-0.2.0-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/SHA256SUMS.txt)
+[**SP-16 downloads and checksums**](https://github.com/hdslave/hdslave-Spirals/releases) · [Install](#install)
 
 Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
@@ -73,21 +73,22 @@ back the feedback inside the loop. The knob and saved value stay where you set t
 | --- | --- | --- |
 | ![Shift tab](docs/panel/shift.png) | ![Echo tab](docs/panel/echo.png) | ![LFO tab](docs/panel/lfo.png) |
 
-## Smear in 0.2.0
+## Smear and saved projects
 
-New instances and factory presets use a new spacing for the six Smear delays. Try Steel Plate on short percussion
+Version 0.2.0 changed the spacing of the six Smear delays. Try Steel Plate on short percussion
 and listen to how the first reflections blend. On a centered, fully wet impulse at 44.1 kHz, the variation in their
 energy fell by 9.3% on Steel Plate and 7.2% on Rising Room. Cellar went up by 1.3%. These figures describe the sound
 of the first 5–125 ms, measured as the standard deviation of 2 ms moving energy divided by its mean, averaged over
 the two channels.
 
-**Project compatibility.** The 0.2.0 download keeps the original spacing for projects saved by 0.1.x.
-The current source uses the new spacing for every project. Opening an older state restores all 19 controls,
-so effects using Smear may sound different. Saving writes a version 2 state, which needs 0.2.0 or later to reopen.
+**Starting with 0.2.1, all projects use the same Smear sound.** Projects that still use the 0.1.x sound keep
+all 19 control values and may sound different with Smear on. This includes projects that kept the original sound
+when resaved in 0.2.0. Keep a copy before saving if you need to return to the original sound. New saves use
+state version 2 and require Spirals 0.2.0 or later.
 
 ## Install
 
-Unzip [Spirals 0.2.0](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.0/Spirals-0.2.0-SP-16.zip)
+Unzip the [Spirals SP-16 package](https://github.com/hdslave/hdslave-Spirals/releases)
 on your computer. Copy `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the USB stick.
 In DriftOS, tap **+ ADD** in the Device Rack, choose **PLUGIN** in SELECT FX, then select **Spirals**.
 
