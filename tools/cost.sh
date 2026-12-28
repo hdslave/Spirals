@@ -9,6 +9,7 @@
 # (tests/plugin_bench.cpp). OUT is where it builds (default build-cost). COUNT may name a tools/qemu-count.c that is built.
 set -eu
 cd "$(dirname "$0")/.."
+. ./tools/wait-batch.sh
 out=${OUT:-build-cost}
 profile=
 [ "${1:-}" != --profile ] || { profile=1; shift; }
@@ -34,28 +35,37 @@ for f in $sources; do
     object=$out/$(basename "$f" .cpp).o
     objects="$objects $object"
     $cxx $flags $start -fno-ipa-icf -c "$f" -o "$object" &
+    pids="$pids $!"
     n=$((n + 1))
-    [ $((n % 4)) -ne 0 ] || wait
+    [ $((n % 4)) -ne 0 ] || wait_batch
 done
-wait
+wait_batch
 $cxx $flags $objects -no-pie -static-libstdc++ -static-libgcc -lpthread -o "$out/bench"
 count=${COUNT:-$out/count.so}
 [ -n "${COUNT:-}" ] || cc -O2 -fPIC -shared -I"${QEMU_PLUGIN_INCLUDE:-.}" tools/qemu-count.c -o "$count"
 $nm -C "$out/bench" > "$out/names"
 marks=$($nm "$out/bench" | awk '$3=="bench_begin" {b=$1} $3=="bench_end" {e=$1} END {print "begin=" b ",end=" e}')
-[ "$#" -gt 0 ] || set -- $(qemu-arm -cpu cortex-a9 -L "$sysroot" "$out/bench")
+if [ "$#" -eq 0 ]; then
+    scenes=$(qemu-arm -cpu cortex-a9 -L "$sysroot" "$out/bench")
+    set -- $scenes
+    [ "$#" -gt 0 ] || exit 1
+fi
 one() {
     more=
     [ -z "$profile" ] || more=",profile=$out/$1.profile"
-    qemu-arm -cpu cortex-a9 -L "$sysroot" -plugin "$count,$marks$more" "$out/bench" "$1" > "$out/$1.txt" 2>&1 || echo "failed" >> "$out/$1.txt"
+    qemu-arm -cpu cortex-a9 -L "$sysroot" -plugin "$count,$marks$more" "$out/bench" "$1" > "$out/$1.txt" 2>&1 || {
+        cat "$out/$1.txt" >&2
+        return 1
+    }
 }
 n=0
 for s do
     one "$s" &
+    pids="$pids $!"
     n=$((n + 1))
-    [ $((n % 3)) -ne 0 ] || wait
+    [ $((n % 3)) -ne 0 ] || wait_batch
 done
-wait
+wait_batch
 for s do
     printf '%-18s %s\n' "$s" "$(tr '\n' ' ' < "$out/$s.txt")"
     [ -z "$profile" ] || python3 tools/profile.py "$out/names" "$out/$s.profile" 2400

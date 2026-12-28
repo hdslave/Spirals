@@ -6,10 +6,13 @@
 # OUT is where it builds (default build-sanitize).
 set -eu
 cd "$(dirname "$0")/.."
+. ./tools/wait-batch.sh
 ulimit -c 0
 out=${OUT:-build-sanitize}
 mkdir -p "$out"
-flags="-std=c++17 -O1 -g -fPIC -ffp-contract=off -fvisibility=hidden -Isrc -isystem external/clap/include -Iexternal/sp16plugins -DSPIRALS_VERSION=\"0.1.1\""
+version=$(awk '$1 == "project(Spirals" && $2 == "VERSION" {print $3}' CMakeLists.txt)
+: "${version:?Missing Spirals version in CMakeLists.txt}"
+flags="-std=c++17 -O1 -g -fPIC -ffp-contract=off -fvisibility=hidden -Isrc -isystem external/clap/include -Iexternal/sp16plugins -DSPIRALS_VERSION=\"$version\""
 build() {
     kind=$1
     shift
@@ -19,12 +22,15 @@ build() {
         object=$out/$kind-$(basename "$f" .cpp).o
         objects="$objects $object"
         ${CXX:-c++} $flags "$@" -c "$f" -o "$object" &
+        pids="$pids $!"
         n=$((n + 1))
-        [ $((n % 4)) -ne 0 ] || wait
+        [ $((n % 4)) -ne 0 ] || wait_batch
     done
     ${CXX:-c++} $flags "$@" -c tests/dsp_test.cpp -o "$out/$kind-dsp_test.o" &
+    pids="$pids $!"
     ${CXX:-c++} $flags "$@" -c tests/plugin_test.cpp -o "$out/$kind-plugin_test.o" &
-    wait
+    pids="$pids $!"
+    wait_batch
     dsp=
     for f in src/dsp/*.cpp src/canvas.cpp; do dsp="$dsp $out/$kind-$(basename "$f" .cpp).o"; done
     ${CXX:-c++} "$@" -shared $objects -o "$out/$kind.clap"
