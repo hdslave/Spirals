@@ -1,4 +1,4 @@
-hdslave Spirals 0.2.0
+hdslave Spirals 0.2.1
 ===================
 
 An echo with a frequency shifter in its feedback: repeats that climb,
@@ -24,9 +24,11 @@ First steps
   SHIFT in fine steps, and its push sets SHIFT to nothing.
 
 Smear
-  Every project uses the Smear spacing introduced in 0.2.0. Older
-  projects keep all their controls and may sound different when
-  Smear is on. Use 0.2.0 or later to reopen a project after saving it.
+  All projects now use the Smear sound introduced in 0.2.0. Projects
+  using the original 0.1.x sound keep all 19 controls, but may sound
+  different with Smear on. This also applies to projects that kept
+  the original sound when saved in 0.2.0. Keep a copy before saving
+  if you need the old sound. Reopen new saves with 0.2.0 or later.
 
 Range
   FINE      Up to 200 Hz up or down
