@@ -81,8 +81,9 @@ energy fell by 9.3% on Steel Plate and 7.2% on Rising Room. Cellar went up by 1.
 of the first 5–125 ms, measured as the standard deviation of 2 ms moving energy divided by its mean, averaged over
 the two channels.
 
-Opening a saved 0.1.x state keeps its original sound, even after you edit the controls and save again. Selecting a
-factory preset switches that instance to the new sound. Use 0.2.0 or later to reopen a state saved with the new sound.
+**Project compatibility.** The 0.2.0 download keeps the original spacing for projects saved by 0.1.x.
+The current source uses the new spacing for every project. Opening an older state restores all 19 controls,
+so effects using Smear may sound different. Saving writes a version 2 state, which needs 0.2.0 or later to reopen.
 
 ## Install
 
@@ -120,7 +121,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 912 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
-Each build must match all 122 audio fingerprints for each of the two state versions.
+New instances and recalled version 1 states must match the same 122 audio fingerprints.
 
 An earlier build also loaded, played, saved and reopened in the DriftOS desktop preview. The Linux checks include
 the address, undefined behaviour and thread sanitizers. The ARM build passed 35 sp16plugins conformance checks.

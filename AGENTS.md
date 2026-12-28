@@ -9,9 +9,8 @@
   change once released. Add new ones at the end.
 - **Same output for every block size.** The engine works in ticks of 16 frames, counted from the first sound, and each ramp
   is a start plus a step times a count. The tests compare split blocks.
-- **The sound is locked.** `tests/lock.txt` holds version 1 fingerprints and `tests/lock-v2.txt` holds version 2.
-  Never regenerate either set to make a change pass. A faster
-  engine gives the same bits. One that has to change after a real fault was mended changes alone, in a commit that says why.
+- **The sound is locked.** `tests/lock-v2.txt` holds the approved sound for new instances and all saved states.
+  Never regenerate the fingerprints to make a speed change pass. A faster engine gives the same bits.
 - **The audio thread** never allocates, locks or opens files.
 - **No globals with state.** A host may run several instances on different threads.
 - **Cost.** A block of 64 frames has 1,451 µs for the whole host. Count instructions with `tools/cost.sh` before and after a

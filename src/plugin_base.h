@@ -123,8 +123,6 @@ class PluginBase
     virtual bool textValue(uint32_t index, const char* text, double* value) const;
     // A parameter's value changed (from the host or the main thread). [audio], or [main] while not active.
     virtual void onParamChanged(uint32_t index, double value) {}
-    // Called before activation and when picking up main-thread edits, even when the numbers did not change.
-    virtual void onStateVersion(uint8_t version) {}
     // What the saved state holds after the parameters. readMore only checks and keeps it, and refuses damaged data by
     // returning false; after the parameters have been set, applyMore puts it to use. [main]
     virtual bool writeMore(const clap_ostream_t* stream) { return true; }
@@ -141,7 +139,7 @@ class PluginBase
     template <class Render, class Handle> static void slices(const clap_process_t* p, Render&& render, Handle&& handle);
 
     // Sets every parameter at once, e.g. from a bundled preset [main]. Values are clamped to their ranges.
-    void setAllFromMain(const double* values) { setAllFromMain(values, def_.stateVersion); }
+    void setAllFromMain(const double* values);
 
     const clap_host_t* host_;
     const clap_host_params_t* hostParams_ = nullptr;
@@ -153,7 +151,6 @@ class PluginBase
     bool active_ = false; // between activate and deactivate [main]
 
   private:
-    void setAllFromMain(const double* values, uint8_t version);
     void syncParams();                                    // [audio] picks up values the main thread set
     bool sendScreenEdits(const clap_input_events_t* in, const clap_output_events_t* out);
     void requestScreenFlush(); // [main]
@@ -186,7 +183,6 @@ class PluginBase
     double applied_[kMaxParams]; // what the audio side has seen; [audio] (or [main] while not active)
     std::atomic<uint32_t> mainEdits_{0}; // counts up after the main thread has stored values
     uint32_t seenEdits_ = 0;             // the count at the last look [audio]
-    std::atomic<uint8_t> stateVersion_{def_.stateVersion}; // preserve the sound on re-save
     std::atomic<bool> redrawAsked_{false}, textsAsked_{false};
     clap_plugin_t plugin_;
 

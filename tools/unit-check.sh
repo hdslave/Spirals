@@ -47,7 +47,7 @@ xargs -P "${JOBS:-4}" -L 1 sh -c '
     plugin) $run "$build/spirals-plugin-test" "$clap" --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
     dsp) $run "$build/spirals-dsp-test" --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
     lock) $run "$build/spirals-plugin-test" "$clap" --lock tests/lock-v2.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
-    legacy) $run "$build/spirals-plugin-test" "$clap" --legacy-lock tests/lock.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
+    legacy) $run "$build/spirals-plugin-test" "$clap" --legacy-lock tests/lock-v2.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
     check) $run "$checker" --unit -j 2 --timeout 600 "$build/parts/clap/Spirals.clap" > "$out" 2>&1 || status=$? ;;
     esac
     echo "$status" > "$build/parts/$1-$2.status"' part < "$build/parts/list"

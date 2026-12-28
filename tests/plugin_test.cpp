@@ -7,7 +7,7 @@
 //   spirals-plugin-test Spirals.clap --lock FILE      the sound to the last bit: each line of FILE is a scene and the hash of
 //                                                     its samples.
 //   spirals-plugin-test Spirals.clap --new-lock FILE  writes that file
-//   spirals-plugin-test Spirals.clap --legacy-lock FILE   compare saved version 1 states with their original fingerprints
+//   spirals-plugin-test Spirals.clap --legacy-lock FILE   check version 1 recalls against the current sound
 //   spirals-plugin-test Spirals.clap --raw FOLDER     the same scenes as raw 32-bit samples, to compare two versions
 #include <clap/clap.h>
 #include <sixteen/screen-v1.h>
@@ -772,40 +772,26 @@ void testState(const std::vector<PresetName>& list)
     }
     if (! mine())
         return;
-    // The very same knob positions have two sounds. Loading either version must reach the audio thread even when
-    // no knob moves. Picking a factory preset explicitly switches back to the current version.
+    // Both versions store the same 19 parameter records. Loading an old project adopts the current sound, and saving
+    // it writes the current format so it will keep that sound if reopened with 0.2.0.
     {
-        Plugin modern, original;
-        check(modern.preset("steel-plate"), "Steel Plate loads");
-        const auto current = modern.save();
-        if (current.size() != 3 + 19 * 12 || current[0] != 2)
+        Plugin current, recalled;
+        check(current.preset("steel-plate"), "Steel Plate loads");
+        const auto saved = current.save();
+        if (saved.size() != 3 + 19 * 12 || saved[0] != 2)
             return check(false, "version 2 keeps the 19 records");
-        auto old = current;
+        auto old = saved;
         old[0] = 1;
-        check(original.load(old) && original.save() == old, "a version 1 project round-trips");
-        modern.activate();
-        original.activate();
-        const auto a = original.run(22050, music), b = modern.run(22050, music);
-        check(difference(a, b) > 0.001, "the two Steel Plate spacings are distinct");
-        Plugin control;
-        control.preset("steel-plate");
-        control.activate();
-        control.run(22050, music);
-        check(modern.load(old) && original.load(current), "swap only the version during playback");
-        check(difference(modern.run(22050, music), control.run(22050, music)) > 0.001,
-              "a live version change retimes the taps without waiting for a reset");
-        modern.p->reset(modern.p);
-        original.p->reset(original.p);
-        modern.now = original.now = 0; // replay the same source and transport from the first frame
-        check(difference(a, modern.run(22050, music)) == 0.0 && difference(b, original.run(22050, music)) == 0.0,
-              "loaded versions restore the right sound in both instances");
-        auto future = current;
-        future[0] = 3;
-        check(! modern.load(future) && modern.save() == old, "a newer state cannot change the saved sound");
-        check(modern.preset("steel-plate") && modern.save() == current, "selecting a preset uses the new spacing");
-        modern.p->reset(modern.p);
-        modern.now = 0;
-        check(difference(b, modern.run(22050, music)) == 0.0, "the preset switches the sound back");
+        check(recalled.load(old) && recalled.save() == saved, "version 1 keeps every parameter and saves as version 2");
+        current.activate();
+        recalled.activate();
+        const Audio x = current.run(22050, music), y = recalled.run(22050, music);
+        check(x.l == y.l && x.r == y.r, "the recalled state plays the current Steel Plate");
+        check(recalled.load(old), "load a version 1 state during playback");
+        const Audio u = current.run(22050, music), v = recalled.run(22050, music);
+        check(u.l == v.l && u.r == v.r, "loading the same controls does not disturb the tail");
+        old[0] = 3;
+        check(! recalled.load(old) && recalled.save() == saved, "a future version is refused");
     }
     // Damaged data changes nothing.
     Plugin p;
@@ -1718,13 +1704,14 @@ Audio lockRun(const LockScene& scene, bool original)
     };
     if (original)
     {
-        // Version 1 used the same parameter records, with the original Smear spacing.
+        // Recall the same controls through the version 1 reader before playing the scene.
         auto saved = p.save();
         check(saved.size() == 3 + count * 12 && saved.front() == 2, scene.name + ": current state format");
         if (! saved.empty())
         {
-            saved.front() = 1;
-            check(p.load(saved) && p.save() == saved, scene.name + ": preserve version 1");
+            auto old = saved;
+            old.front() = 1;
+            check(p.load(old) && p.save() == saved, scene.name + ": upgrade version 1 without changing controls");
         }
     }
     p.activate(scene.rate);

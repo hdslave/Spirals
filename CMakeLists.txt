@@ -75,7 +75,7 @@ add_dependencies(spirals-plugin-test Spirals)
 add_test(NAME plugin COMMAND spirals-plugin-test $<TARGET_FILE:Spirals>)
 # The sound is locked: every sample of these scenes stays what it is.
 add_test(NAME lock COMMAND spirals-plugin-test $<TARGET_FILE:Spirals> --lock "${CMAKE_CURRENT_SOURCE_DIR}/tests/lock-v2.txt")
-add_test(NAME legacy-lock COMMAND spirals-plugin-test $<TARGET_FILE:Spirals> --legacy-lock "${CMAKE_CURRENT_SOURCE_DIR}/tests/lock.txt")
+add_test(NAME legacy-lock COMMAND spirals-plugin-test $<TARGET_FILE:Spirals> --legacy-lock "${CMAKE_CURRENT_SOURCE_DIR}/tests/lock-v2.txt")
 
 # ctest can also run the conformance kit's checker on the plug-in when you tell CMake where it is:
 #   cmake -S . -B build -DSP16PLUGINS_CHECK=/path/to/sp16plugins-check

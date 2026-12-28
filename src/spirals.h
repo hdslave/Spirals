@@ -32,7 +32,6 @@ public:
 
 protected:
     bool onActivate(double sampleRate) override;
-    void onStateVersion(uint8_t version) override { engine_.useOriginalSmear(version == 1); }
     void onReset() override;
     clap_process_status onProcess(const clap_process_t* p) override;
     const void* onExtension(const char* id) override;

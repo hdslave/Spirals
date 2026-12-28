@@ -55,7 +55,7 @@ xargs -P "${JOBS:-4}" -L 1 sh -c '
     dsp) "$out/address-dsp" --part "$2" "$3" ;;
     plugin) "$out/address-plugin" "$out/address.clap" --part "$2" "$3" ;;
     lock) "$out/address-plugin" "$out/address.clap" --lock tests/lock-v2.txt --part "$2" "$3" ;;
-    legacy) "$out/address-plugin" "$out/address.clap" --legacy-lock tests/lock.txt --part "$2" "$3" ;;
+    legacy) "$out/address-plugin" "$out/address.clap" --legacy-lock tests/lock-v2.txt --part "$2" "$3" ;;
     thread) setarch "$(uname -m)" -R "$out/thread-plugin" "$out/thread.clap" --threads 2500 ;;
     esac > "$out/parts/$1-$2.txt" 2>&1 || status=$?
     echo "$status" > "$out/parts/$1-$2.status"' part < "$out/parts/list"

@@ -23,7 +23,6 @@ constexpr double kPart = 16777216.0;       // one frame of a reading place
 constexpr float kMostPull = 1.0f, kMostDrag = 0.6f; // how fast the delay time moves, in frames for each frame: up an octave, down 16 semitones
 
 // The smear's stages, in milliseconds at 100 %. Both channels delay by the same in all.
-constexpr float kOriginalLengths[Engine::kStages][2] = {{31.7f, 29.9f}, {24.3f, 25.7f}, {18.1f, 16.9f}, {13.3f, 14.7f}, {9.7f, 8.9f}, {6.5f, 7.5f}};
 constexpr float kLengths[Engine::kStages][2] = {{31.804f, 29.891f}, {24.239f, 25.837f}, {18.070f, 16.915f}, {13.302f, 14.725f}, {9.631f, 8.779f}, {6.554f, 7.453f}};
 constexpr float kLongestStage = 32.0f;
 
@@ -272,19 +271,6 @@ inline void repeat(float* ring, int size, int write, int frames) // the first fr
 } // namespace
 
 // ---- Memory -----------------------------------------------------------------------------------------------------
-
-Engine::Engine() : smearLengths_(kLengths) {}
-
-void Engine::useOriginalSmear(bool original)
-{
-    const auto* lengths = original ? kOriginalLengths : kLengths;
-    if (lengths == smearLengths_)
-        return;
-    smearLengths_ = lengths;
-    // A state load can change only the spacing. Recompute both the taps and the tempo compensation on the next tick.
-    smearSeen_ = -1.0f;
-    smearStands_ = delayStands_ = false;
-}
 
 bool Engine::init(double sampleRate)
 {
@@ -925,7 +911,7 @@ void Engine::moveSmear(bool now)
         for (int k = 0; k < kStages; k += 2)
         {
             float32x4_t lengths;
-            std::memcpy(&lengths, smearLengths_ + k, sizeof lengths);
+            std::memcpy(&lengths, kLengths + k, sizeof lengths);
             const float32x4_t samples = vaddq_f32(vdupq_n_f32(0.5f), vmulq_n_f32(lengths, size));
             const float32x4_t aim = vcvtq_f32_s32(vmaxq_s32(vdupq_n_s32(1), vcvtq_s32_f32(samples)));
             std::memcpy(lengthAim_ + k, &aim, sizeof aim);
@@ -937,7 +923,7 @@ void Engine::moveSmear(bool now)
         for (int k = 0; k < kStages; ++k)
             for (int i = 0; i < 2; ++i)
             {
-                lengthAim_[k][i] = static_cast<float>(std::max(1, nearest(smearLengths_[k][i] * size)));
+                lengthAim_[k][i] = static_cast<float>(std::max(1, nearest(kLengths[k][i] * size)));
                 sum += lengthAim_[k][i];
             }
 #endif

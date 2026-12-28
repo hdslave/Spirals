@@ -23,12 +23,10 @@ First steps
   up is FEEDBACK and across is SMEAR. The hardware selector turns
   SHIFT in fine steps, and its push sets SHIFT to nothing.
 
-Smear in 0.2.0
-  New instances and factory presets use more evenly spaced early
-  reflections in Steel Plate and Rising Room. Projects saved with
-  version 0.1.x keep their original spacing when you reopen and save
-  them. Selecting a factory preset switches to the new sound.
-  Use 0.2.0 or later to reopen projects saved with the new sound.
+Smear
+  Every project uses the Smear spacing introduced in 0.2.0. Older
+  projects keep all their controls and may sound different when
+  Smear is on. Use 0.2.0 or later to reopen a project after saving it.
 
 Range
   FINE      Up to 200 Hz up or down

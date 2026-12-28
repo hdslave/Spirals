@@ -54,9 +54,7 @@ struct Song
 class Engine
 {
 public:
-    Engine();
     Controls controls;
-    void useOriginalSmear(bool original); // [audio] or before activation, for version 1 states
 
     bool init(double sampleRate); // [main] takes the memory
     void reset();                 // [audio] silence, as after init
@@ -153,7 +151,6 @@ private:
     const float (*kernels_)[129][32] = nullptr;
 
     // The smear: a ring like that for each stage and channel.
-    const float (*smearLengths_)[2];
     float* smear_[kStages][2] = {};
     int smearMask_ = 0, smearSize_ = 0, smearWrite_ = 0, smearFilled_ = 0;
     float lengthEnd_[kStages][2] = {}, lengthAim_[kStages][2] = {};
