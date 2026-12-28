@@ -7,6 +7,7 @@
 //   spirals-plugin-test Spirals.clap --lock FILE      the sound to the last bit: each line of FILE is a scene and the hash of
 //                                                     its samples.
 //   spirals-plugin-test Spirals.clap --new-lock FILE  writes that file
+//   spirals-plugin-test Spirals.clap --legacy-lock FILE   compare saved version 1 states with their original fingerprints
 //   spirals-plugin-test Spirals.clap --raw FOLDER     the same scenes as raw 32-bit samples, to compare two versions
 #include <clap/clap.h>
 #include <sixteen/screen-v1.h>
@@ -771,6 +772,41 @@ void testState(const std::vector<PresetName>& list)
     }
     if (! mine())
         return;
+    // The very same knob positions have two sounds. Loading either version must reach the audio thread even when
+    // no knob moves. Picking a factory preset explicitly switches back to the current version.
+    {
+        Plugin modern, original;
+        check(modern.preset("steel-plate"), "Steel Plate loads");
+        const auto current = modern.save();
+        if (current.size() != 3 + 19 * 12 || current[0] != 2)
+            return check(false, "version 2 keeps the 19 records");
+        auto old = current;
+        old[0] = 1;
+        check(original.load(old) && original.save() == old, "a version 1 project round-trips");
+        modern.activate();
+        original.activate();
+        const auto a = original.run(22050, music), b = modern.run(22050, music);
+        check(difference(a, b) > 0.001, "the two Steel Plate spacings are distinct");
+        Plugin control;
+        control.preset("steel-plate");
+        control.activate();
+        control.run(22050, music);
+        check(modern.load(old) && original.load(current), "swap only the version during playback");
+        check(difference(modern.run(22050, music), control.run(22050, music)) > 0.001,
+              "a live version change retimes the taps without waiting for a reset");
+        modern.p->reset(modern.p);
+        original.p->reset(original.p);
+        modern.now = original.now = 0; // replay the same source and transport from the first frame
+        check(difference(a, modern.run(22050, music)) == 0.0 && difference(b, original.run(22050, music)) == 0.0,
+              "loaded versions restore the right sound in both instances");
+        auto future = current;
+        future[0] = 3;
+        check(! modern.load(future) && modern.save() == old, "a newer state cannot change the saved sound");
+        check(modern.preset("steel-plate") && modern.save() == current, "selecting a preset uses the new spacing");
+        modern.p->reset(modern.p);
+        modern.now = 0;
+        check(difference(b, modern.run(22050, music)) == 0.0, "the preset switches the sound back");
+    }
     // Damaged data changes nothing.
     Plugin p;
     p.preset(list[4].key.c_str());
@@ -1470,7 +1506,12 @@ void testThreads(const std::vector<PresetName>& list, int turns)
                 kept[static_cast<size_t>(rng.below(4))] = p.save();
         }
         else if (what < 38 && ! kept.empty())
-            loads = p.load(kept[static_cast<size_t>(rng.below(static_cast<int>(kept.size())))]) && loads;
+        {
+            auto saved = kept[static_cast<size_t>(rng.below(static_cast<int>(kept.size())))];
+            if (! saved.empty() && (i & 1))
+                saved[0] = 1;
+            loads = p.load(saved) && loads;
+        }
         else
         {
             char text[64];
@@ -1598,7 +1639,7 @@ std::vector<LockScene> lockScenes(const std::vector<PresetName>& list)
         scenes.push_back({"zero-" + std::to_string(i + 1), "", 6000 + 7 * i, i == 5 ? 48000.0 : 44100.0, LockScene::kZero});
     return scenes;
 }
-Audio lockRun(const LockScene& scene)
+Audio lockRun(const LockScene& scene, bool original)
 {
     Rng rng{scene.seed * 2654435761u + 1u};
     Plugin p;
@@ -1675,10 +1716,21 @@ Audio lockRun(const LockScene& scene)
         l = rest ? 0.0f : gain * (0.4f * t[0] + 0.2f * t[2] + 0.4f * n);
         r = rest ? 0.0f : gain * (0.4f * t[1] + 0.2f * t[2] + 0.4f * n);
     };
+    if (original)
+    {
+        // Version 1 used the same parameter records, with the original Smear spacing.
+        auto saved = p.save();
+        check(saved.size() == 3 + count * 12 && saved.front() == 2, scene.name + ": current state format");
+        if (! saved.empty())
+        {
+            saved.front() = 1;
+            check(p.load(saved) && p.save() == saved, scene.name + ": preserve version 1");
+        }
+    }
     p.activate(scene.rate);
     return p.run(frames, source, events, {64, 64, 64, 1, 63, 64, 40, 24, 64, 7, 57, 64, 33, 31, 128, 3});
 }
-void lock(const std::string& file, const std::string& folder, const std::vector<PresetName>& list, bool anew)
+void lock(const std::string& file, const std::string& folder, const std::vector<PresetName>& list, bool anew, bool original)
 {
     std::map<std::string, std::string> kept;
     if (std::FILE* f = file.empty() || anew ? nullptr : std::fopen(file.c_str(), "r"))
@@ -1695,7 +1747,7 @@ void lock(const std::string& file, const std::string& folder, const std::vector<
     {
         if (! mine())
             continue;
-        const Audio a = lockRun(scene);
+        const Audio a = lockRun(scene, original);
         check(a.finite(), scene.name + ": finite");
         if (! folder.empty())
         {
@@ -1763,11 +1815,11 @@ int main(int argc, char** argv)
         shots(argv[3]);
     else if (what == "--render")
         renders(argv[3], list);
-    else if (what == "--lock" || what == "--new-lock" || what == "--raw")
+    else if (what == "--lock" || what == "--legacy-lock" || what == "--new-lock" || what == "--raw")
     {
         if (argc > 6 && ! std::strcmp(argv[4], "--part"))
             choosePart(argv[5], argv[6]);
-        lock(what == "--raw" ? "" : argv[3], what == "--raw" ? argv[3] : "", list, what == "--new-lock");
+        lock(what == "--raw" ? "" : argv[3], what == "--raw" ? argv[3] : "", list, what == "--new-lock", what == "--legacy-lock");
     }
     else if (what == "--threads")
         testThreads(list, std::atoi(argv[3]));

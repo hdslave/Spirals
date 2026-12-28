@@ -13,7 +13,7 @@ sysroot=${SP16_SYSROOT:-/opt/sp16/sysroot}
 bin=/opt/sp16/toolchain/bin/arm-linux-gnueabi-
 run="qemu-arm -cpu cortex-a9 -L $sysroot"
 cmake -S . -B "$build" -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake > "$build.log" 2>&1 || { tail -20 "$build.log"; exit 1; }
-cmake --build "$build" -j 4 >> "$build.log" 2>&1 || { grep -E "error|warning" "$build.log" | head -20; exit 1; }
+cmake --build "$build" -j "${JOBS:-4}" >> "$build.log" 2>&1 || { grep -E "error|warning" "$build.log" | head -20; exit 1; }
 grep -E "warning:" "$build.log" || true
 clap=$build/Spirals.clap
 echo "size $(wc -c < "$clap")  sha256 $(sha256sum < "$clap" | cut -c1-64)"
@@ -33,7 +33,7 @@ export run build clap
     [ -z "${1:-}" ] || echo "check 1 1"
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do echo "plugin $i 24"; done
     for i in 1 2 3 4 5 6 7 8; do echo "dsp $i 8"; done
-    for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "lock $i 11"; done
+    for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "lock $i 11"; echo "legacy $i 11"; done
 } > "$build/parts/list"
 if [ -n "${1:-}" ]; then
     mkdir -p "$build/parts/clap"
@@ -46,13 +46,14 @@ xargs -P "${JOBS:-4}" -L 1 sh -c '
     case $1 in
     plugin) $run "$build/spirals-plugin-test" "$clap" --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
     dsp) $run "$build/spirals-dsp-test" --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
-    lock) $run "$build/spirals-plugin-test" "$clap" --lock tests/lock.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
+    lock) $run "$build/spirals-plugin-test" "$clap" --lock tests/lock-v2.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
+    legacy) $run "$build/spirals-plugin-test" "$clap" --legacy-lock tests/lock.txt --part "$2" "$3" > "$out" 2>&1 || status=$? ;;
     check) $run "$checker" --unit -j 2 --timeout 600 "$build/parts/clap/Spirals.clap" > "$out" 2>&1 || status=$? ;;
     esac
     echo "$status" > "$build/parts/$1-$2.status"' part < "$build/parts/list"
-grep -hE "FAIL|Assert" "$build"/parts/plugin-*.txt "$build"/parts/dsp-*.txt "$build"/parts/lock-*.txt | head -20 || true
+grep -hE "FAIL|Assert" "$build"/parts/plugin-*.txt "$build"/parts/dsp-*.txt "$build"/parts/lock-*.txt "$build"/parts/legacy-*.txt | head -20 || true
 bad=0
-for kind in dsp plugin lock; do
+for kind in dsp plugin lock legacy; do
     cat "$build"/parts/$kind-*.txt | awk -v kind=$kind '/ checks, .* failed$/ { c += $1; f += $3; n++ } END { printf "%s: %d checks, %d failed, in %d parts\n", kind, c, f, n }'
 done
 [ -z "${1:-}" ] || { grep -E "FAIL|WARN|fail|warn|passed|summary|advis" "$build/parts/check-1.txt" || tail -20 "$build/parts/check-1.txt"; }

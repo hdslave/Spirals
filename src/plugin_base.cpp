@@ -69,6 +69,7 @@ void PluginBase::syncParams()
     if (edits == seenEdits_)
         return;
     seenEdits_ = edits;
+    onStateVersion(stateVersion_.load(std::memory_order_relaxed));
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
         const double v = values_[i].load(std::memory_order_relaxed);
@@ -93,10 +94,11 @@ bool PluginBase::paramEvent(const clap_event_header_t* e)
     return true;
 }
 
-void PluginBase::setAllFromMain(const double* values)
+void PluginBase::setAllFromMain(const double* values, uint8_t version)
 {
     // A load supersedes queued values and ends any screen drags. Only gestures the host saw need an END.
     loadGeneration_.fetch_add(1, std::memory_order_release);
+    stateVersion_.store(version, std::memory_order_relaxed);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values_[i].store(clamp(i, values[i]), std::memory_order_relaxed);
     mainEdits_.fetch_add(1, std::memory_order_release);
@@ -335,7 +337,7 @@ bool PluginBase::saveState(const clap_ostream_t* stream)
 {
     uint8_t bytes[3 + kMaxParams * 12];
     uint8_t* p = bytes;
-    put(p, def_.stateVersion, 1);
+    put(p, stateVersion_.load(std::memory_order_relaxed), 1);
     put(p, def_.paramCount, 2);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
@@ -389,7 +391,7 @@ bool PluginBase::loadState(const clap_istream_t* stream)
     }
     if (! readMore(p, size - 3 - count * 12, values))
         return false;
-    setAllFromMain(values); // all or nothing: nothing was applied before this point
+    setAllFromMain(values, version); // all or nothing: nothing was applied before this point
     applyMore();
     return true;
 }
@@ -429,6 +431,7 @@ struct Glue
         s.sampleRate_ = rate;
         for (uint32_t i = 0; i < s.def_.paramCount; ++i)
             s.applied_[i] = s.value(i);
+        s.onStateVersion(s.stateVersion_.load(std::memory_order_relaxed));
         s.active_ = s.onActivate(rate);
         return s.active_;
     }

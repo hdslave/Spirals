@@ -29,7 +29,7 @@ const clap_plugin_descriptor_t kDescriptor = {
 
 namespace
 {
-const PluginDef kDef = {&kDescriptor, kParamTable, kParams, kPageTable, kPages, true, 1};
+const PluginDef kDef = {&kDescriptor, kParamTable, kParams, kPageTable, kPages, true, 2};
 
 Spirals& self(const clap_plugin_t* p) { return *static_cast<Spirals*>(PluginBase::from(p)); }
 } // namespace

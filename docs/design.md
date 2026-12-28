@@ -67,6 +67,11 @@ Six all-pass stages in a row, 6 to 32 ms long at 100 %, with other lengths on th
 things sound, not how loud each frequency is. Turning SMEAR changes the lengths and the depth together. With feedback, the
 repeats grow into a reverb.
 
+Starting in 0.2.0 the six delays have a different spacing. Their nominal lengths at full Smear still add up to 103.6 ms
+on each side. The first byte of the state picks the table. Version 1 recalls the original spacing and version 2 the new
+one. Re-saving keeps that byte. Loading a factory preset selects version 2. Both versions have the same 19 parameter
+records. The engine picks a table when it receives the state, outside the sample loop.
+
 ## The filters
 
 Two filters of 12 dB per octave without resonance. The low-pass keeps its shape near the top of its range and lets everything
@@ -102,7 +107,6 @@ The SP-16 has a Cortex-A9. A block of 64 frames has 1,451 µs for everything the
 
 ## The lock
 
-`tests/lock.txt` holds 122 fingerprints of the sound: the 25 presets, 71 patches with every control on the move and blocks of
-all sizes, 12 that leave SHIFT 0 and come back, and long runs, high sample rates and rests. The test `lock` compares them bit
-by bit, on the Mac and on the SP-16's processor. Work on the speed must leave them as they are. A change to them is a change
-to the sound, and saved songs would sound different.
+`tests/lock.txt` preserves the original sound of version 1 states. `tests/lock-v2.txt` holds the approved sound of new
+instances and factory presets. Each covers the same 122 scenes, including automation, uneven block sizes, high rates
+and rests. The `legacy-lock` and `lock` tests compare each result bit for bit. Both sets must survive speed changes.

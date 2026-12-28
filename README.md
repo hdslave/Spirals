@@ -5,7 +5,7 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-[**Download Spirals 0.1.1 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.1/Spirals-0.1.1-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.1/SHA256SUMS.txt)
+[**SP-16 downloads and checksums**](https://github.com/hdslave/hdslave-Spirals/releases) · [Install](#install)
 
 Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
@@ -73,9 +73,20 @@ back the feedback inside the loop. The knob and saved value stay where you set t
 | --- | --- | --- |
 | ![Shift tab](docs/panel/shift.png) | ![Echo tab](docs/panel/echo.png) | ![LFO tab](docs/panel/lfo.png) |
 
+## Smear in 0.2.0
+
+New instances and factory presets use a new spacing for the six Smear delays. Try Steel Plate on short percussion
+and listen to how the first reflections blend. On a centered, fully wet impulse at 44.1 kHz, the variation in their
+energy fell by 9.3% on Steel Plate and 7.2% on Rising Room. Cellar went up by 1.3%. These figures describe the sound
+of the first 5–125 ms, measured as the standard deviation of 2 ms moving energy divided by its mean, averaged over
+the two channels.
+
+Opening a saved 0.1.x state keeps its original sound, even after you edit the controls and save again. Selecting a
+factory preset switches that instance to the new sound. Use 0.2.0 or later to reopen a state saved with the new sound.
+
 ## Install
 
-Unzip [Spirals 0.1.1](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.1.1/Spirals-0.1.1-SP-16.zip)
+Unzip the [Spirals SP-16 package](https://github.com/hdslave/hdslave-Spirals/releases)
 on your computer. Copy `Spirals.clap` and the `Spirals` folder into the `Plugins` folder at the root of the USB stick.
 In DriftOS, tap **+ ADD** in the Device Rack, choose **PLUGIN** in SELECT FX, then select **Spirals**.
 
@@ -109,7 +120,7 @@ sanitizers. [docs/design.md](docs/design.md) explains how the sound is made.
 
 Tests cover macOS, 64-bit Linux and the ARM build under QEMU. They include 912 sound engine checks and exercise
 all 25 presets, the four tabs at different sizes, saved projects, sleep and concurrent audio and screen updates.
-The same 122 audio fingerprints must match on all three builds.
+Each build must match all 122 audio fingerprints for each of the two state versions.
 
 An earlier build also loaded, played, saved and reopened in the DriftOS desktop preview. The Linux checks include
 the address, undefined behaviour and thread sanitizers. The ARM build passed 35 sp16plugins conformance checks.

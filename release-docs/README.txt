@@ -1,4 +1,4 @@
-hdslave Spirals 0.1.1
+hdslave Spirals 0.2.0
 ===================
 
 An echo with a frequency shifter in its feedback: repeats that climb,
@@ -22,6 +22,13 @@ First steps
   large pad: across is DELAY, up and down is SHIFT. On the smaller pad
   up is FEEDBACK and across is SMEAR. The hardware selector turns
   SHIFT in fine steps, and its push sets SHIFT to nothing.
+
+Smear in 0.2.0
+  New instances and factory presets use more evenly spaced early
+  reflections in Steel Plate and Rising Room. Projects saved with
+  version 0.1.x keep their original spacing when you reopen and save
+  them. Selecting a factory preset switches to the new sound.
+  Use 0.2.0 or later to reopen projects saved with the new sound.
 
 Range
   FINE      Up to 200 Hz up or down

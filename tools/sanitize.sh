@@ -47,19 +47,20 @@ export out
     echo "thread 1 1"
     for i in 1 2 3 4 5 6 7 8; do echo "plugin $i 8"; done
     for i in 1 2 3; do echo "dsp $i 3"; done
-    for i in 1 2 3 4; do echo "lock $i 4"; done
+    for i in 1 2 3 4; do echo "lock $i 4"; echo "legacy $i 4"; done
 } > "$out/parts/list"
 xargs -P "${JOBS:-4}" -L 1 sh -c '
     status=0
     case $1 in
     dsp) "$out/address-dsp" --part "$2" "$3" ;;
     plugin) "$out/address-plugin" "$out/address.clap" --part "$2" "$3" ;;
-    lock) "$out/address-plugin" "$out/address.clap" --lock tests/lock.txt --part "$2" "$3" ;;
+    lock) "$out/address-plugin" "$out/address.clap" --lock tests/lock-v2.txt --part "$2" "$3" ;;
+    legacy) "$out/address-plugin" "$out/address.clap" --legacy-lock tests/lock.txt --part "$2" "$3" ;;
     thread) setarch "$(uname -m)" -R "$out/thread-plugin" "$out/thread.clap" --threads 2500 ;;
     esac > "$out/parts/$1-$2.txt" 2>&1 || status=$?
     echo "$status" > "$out/parts/$1-$2.status"' part < "$out/parts/list"
 bad=0
-for kind in dsp plugin lock thread; do
+for kind in dsp plugin lock legacy thread; do
     cat "$out"/parts/$kind-*.txt | grep -E "FAIL|Assert|runtime error|WARNING|ERROR|SUMMARY" | sort | uniq -c | head -20 || true
     cat "$out"/parts/$kind-*.txt | awk -v kind=$kind '/ checks, .* failed$/ { c += $1; f += $3; n++ } END { printf "%s: %d checks, %d failed, in %d parts\n", kind, c, f, n }'
 done
