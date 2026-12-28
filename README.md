@@ -5,13 +5,18 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
+**Spirals 0.1.1 in DriftOS** · Unmute the one-minute demo to hear the dry keys at 0:03. At 0:10, Slow Climb
+raises each echo by another 14 Hz. Listen for the repeats to change direction as Shift crosses zero.
+
+https://github.com/user-attachments/assets/cdd57c1b-9011-44c8-b02f-8c497fdb02a5
+
 [**Download Spirals 0.2.1 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/Spirals-0.2.1-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/SHA256SUMS.txt)
 
 Tested on desktop and under ARM emulation. Physical SP-16 testing is still pending. [What was tested](#what-was-tested)
 
-![The Play tab: repeats that climb](docs/panel/play.png)
-
 ## First steps
+
+![The Play tab: repeats that climb](docs/panel/play.png)
 
 1. Put Spirals in a track's effect slot and play a loop.
 2. Drag on the large pad. Across is **DELAY**, the time between repeats. Up and down is **SHIFT**, how far each repeat is
