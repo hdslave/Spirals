@@ -2012,6 +2012,9 @@ template <int Frames> void Engine::pass(const float* inL, const float* inR, floa
         read<Frames>(x, frames);
     if (smearing_)
     {
+        // Smear loads four frames at a time. A partial delay read can end with only two in x.
+        if (Frames == 0 && ! still_ && (frames & 2))
+            store4(x + 2 * frames, all(0.0f));
         smearMoves_ ? smear<true, Frames>(from, x, frames) : smear<false, Frames>(from, x, frames);
         from = x;
         smearWrite_ = (smearWrite_ + frames) & smearMask_;
