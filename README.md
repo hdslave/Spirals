@@ -5,10 +5,14 @@ one before it, so repeats climb, sink, swirl, turn to metal or wash out into a c
 is a chorus, a phaser that never stops rising, a flanger or a ring modulator. It has 19 parameters, 25 presets and a touch
 panel.
 
-**Spirals 0.1.1 in DriftOS** · Unmute the one-minute demo to hear the dry keys at 0:03. At 0:10, Slow Climb
-raises each echo by another 14 Hz. Listen for the repeats to change direction as Shift crosses zero.
+**Spirals 0.1.1 in DriftOS** · Unmute the one-minute demo to hear **Smoke Rings** on the opening chord (0:00).
+The close-up at 0:03 shows how Smear and Feedback shape the echoes.
 
-https://github.com/user-attachments/assets/cdd57c1b-9011-44c8-b02f-8c497fdb02a5
+https://github.com/user-attachments/assets/8327cfae-3e09-44d3-94d1-a73af422033d
+
+Listen to the dry keys at 0:10. The same phrase returns with **Slow Climb** (0:17), where each repeat rises by 14 Hz,
+then **Sinking Ship** (0:23), where each repeat falls by 22 Hz.
+The demo finishes with Soft Tape (0:30), Slow Ensemble (0:37) and Steel Plate (0:43).
 
 [**Download Spirals 0.2.1 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/Spirals-0.2.1-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/SHA256SUMS.txt)
 
