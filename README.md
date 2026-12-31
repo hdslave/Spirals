@@ -8,10 +8,10 @@ panel.
 **Spirals 0.1.1 in DriftOS** · Unmute the one-minute demo. The keys start dry (0:00).
 Listen for the two-bar phrase at 0:03. It repeats with each of the next three presets.
 
-https://github.com/user-attachments/assets/886a4592-fe58-43d3-bf9e-238c0d184ba9
+https://github.com/user-attachments/assets/75beec7e-397f-4f26-9989-6f45c508111b
 
 **Smoke Rings** (0:10) blurs the echoes. **Beat Tremolo** (0:17) pulses twice per beat.
-**Ladder** (0:23) adds 110 Hz to each successive sixteenth-note echo.
+**Pulled Tape** (0:23) bends the echoes in rhythm as a square wave changes the delay time.
 The demo finishes with Soft Tape (0:30), Slow Ensemble (0:37) and Steel Plate (0:43).
 
 [**Download Spirals 0.2.1 for SP-16**](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/Spirals-0.2.1-SP-16.zip) · [Install](#install) · [Checksums](https://github.com/hdslave/hdslave-Spirals/releases/download/v0.2.1/SHA256SUMS.txt)
